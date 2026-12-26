@@ -278,10 +278,10 @@ class Window(QMainWindow):
         args = (int(self.length.currentText()), self.folder.text(), [s.value() for s in self.vol])
         def work():
             try:
-                path, secs = self.rec.clip(*args)
+                path, secs, note = self.rec.clip(*args)
                 subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", path, "-frames:v", "1", str(core.DATA / (os.path.basename(path) + ".jpg"))])
                 self.sql("INSERT INTO clips(path,secs) VALUES(?,?)", (path, secs), refresh=False)
-                text = f"Clip saved: {secs:.0f} s" + (" (partial)" if secs < args[0] - 1 else "")
+                text = f"Clip saved: {secs:.0f} s" + (" (partial)" if secs < args[0] - 1 else "") + (f". Note: {note}" if note else "")
             except Exception as e: text = f"Clip failed: {e}"
             if text.startswith("Clip saved") and get("sounds", True): extras.play("done")
             self.busy = False; self.msg.emit(text)

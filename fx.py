@@ -43,6 +43,8 @@ class Effects(QObject):
     def __init__(self, get): super().__init__(); self.get = get
     def eventFilter(self, o, e):
         kind = e.type()
+        if kind == QEvent.Type.Wheel and isinstance(o, (QSlider, QComboBox)):
+            e.ignore(); return True  # scrolling the page must not change volumes or settings
         if isinstance(o, QPushButton) and o.objectName() != "nav" and kind in (QEvent.Type.Enter, QEvent.Type.Leave):
             fx = o.graphicsEffect()
             if not fx:

@@ -16,7 +16,8 @@ class Banner(QWidget):
     def paintEvent(self, e):
         p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
         path = QPainterPath(); path.addRoundedRect(QRectF(0, 0, self.width(), self.h + 20), 14, 14)
-        p.setClipRect(0, 0, self.width(), self.h); p.fillPath(path, QColor(self.get("banner", self.get("c2", "#00a843")))); pix = QPixmap(self.get("banner_img", ""))
+        p.setClipRect(0, 0, self.width(), self.h); p.fillPath(path, QColor(self.get("banner", self.get("c2", "#00a843")))); p.setClipping(False)  # or the avatar gets cut off
+        pix = QPixmap(self.get("banner_img", ""))
         if not pix.isNull():
             p.setClipRect(0, 0, self.width(), self.h); p.setClipPath(path, Qt.ClipOperation.IntersectClip)
             p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform); p.drawPixmap(QRect(0, 0, self.width(), self.h), pix); p.setClipping(False)
@@ -26,7 +27,7 @@ class Banner(QWidget):
 
 def profile_card(get, small, count, edit):
     card = QFrame(objectName="profile"); box = QVBoxLayout(card); box.setContentsMargins(1, 1, 1, 16); box.setSpacing(0)
-    box.addWidget(Banner(get, 90 if small else 150, 76 if small else 130))
+    box.addWidget(Banner(get, 64 if small else 150, 76 if small else 130))
     body = QVBoxLayout(); body.setContentsMargins(18, 6, 18, 0); body.setSpacing(8); box.addLayout(body)
     body.addWidget(label(get("display", "") or "No name yet", "title"))
     body.addWidget(label(get("user", ""), "hint"))

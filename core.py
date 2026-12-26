@@ -1,4 +1,4 @@
-import json, os, queue, signal, subprocess, threading, time
+import json, os, queue, re, signal, subprocess, threading, time
 from pathlib import Path
 DATA = Path.home() / ".local/share/clippedbytux"
 
@@ -10,7 +10,7 @@ class Recorder:
         self.saved = queue.Queue()
         self.p = subprocess.Popen(["gpu-screen-recorder", "-w", target, "-restore-portal-session", "yes",
             "-f", "60", "-keyint", "1", "-r", "62", "-c", "mp4", "-a", f"app:{app}",
-            "-a", f"app-inverse:{app}|app-inverse:ClippedbyTux", "-a", f"device:{mic}" if mic else "default_input", "-o", str(self.raw)],
+            "-a", f"app-inverse:{app}|app-inverse:ClippedbyTux", "-a", f"device:{mic}" if mic else "default_input", "-a", "default_output", "-o", str(self.raw)],
             stdout=subprocess.PIPE, stderr=open(DATA / "recorder.log", "w"), text=True)
         threading.Thread(target=lambda: [self.saved.put(l.strip()) for l in self.p.stdout], daemon=True).start()
 
@@ -37,18 +37,34 @@ class Recorder:
         if self.alive():
             self.p.send_signal(signal.SIGINT)
 
+def audible(raw, track, seconds):
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-sseof", f"-{seconds}", "-i", raw, "-map", f"0:a:{track}",
+                        "-af", "volumedetect", "-f", "null", "-"], capture_output=True, text=True)
+    found = re.search(r"max_volume: (-?[\d.]+) dB", r.stderr)
+    return bool(found) and float(found[1]) > -70
+
 def mix(raw, seconds, folder, volumes):
+    """Tracks: 0 voice chat, 1 everything else, 2 mic, 3 whole desktop (fallback)."""
     Path(folder).mkdir(parents=True, exist_ok=True)
     out = Path(folder) / f"Clip_{time.strftime('%Y-%m-%d_%H-%M-%S')}_{time.time_ns()%1000000}.mp4"
-    f = "".join(f"[0:a:{i}]volume={v/100}[a{i}];" for i, v in enumerate(volumes))
-    f += "[a0][a1][a2]amix=inputs=3:normalize=0,alimiter=limit=0.97:level=disabled[a]"
+    heard = [audible(raw, i, seconds) for i in range(4)]
+    use, note = list(enumerate(volumes)), []
+    if not heard[0] and not heard[1] and heard[3]:  # per-app capture gave nothing
+        use = [(3, volumes[1]), (2, volumes[2])]
+        note.append("voice chat and game were recorded together (Ingame Volume)")
+    silent = [n for i, n in ((2, "microphone"),) if not heard[i]]
+    if not any(heard[i] for i in (0, 1, 3)): silent.append("desktop audio")
+    if silent: note.append("no sound from " + " or ".join(silent))
+    if not any(v for _, v in use): note.append("all volume sliders are at 0%")
+    f = "".join(f"[0:a:{t}]volume={v/100}[a{t}];" for t, v in use) + "".join(f"[a{t}]" for t, _ in use)
+    f += f"amix=inputs={len(use)}:normalize=0,alimiter=limit=0.97:level=disabled[a]"
     r = subprocess.run(["ffmpeg", "-v", "error", "-sseof", f"-{seconds}", "-i", raw, "-filter_complex", f,
         "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", str(out)], capture_output=True, text=True)
     if r.returncode:
         out.unlink(missing_ok=True)
         raise OSError(r.stderr[-200:])
     info = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(out)])
-    return str(out), float(info)
+    return str(out), float(info), "; ".join(note)
 
 def transcribe(data):
     from vosk import Model, KaldiRecognizer
