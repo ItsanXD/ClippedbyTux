@@ -1,4 +1,6 @@
 import math, os, random, select, struct, subprocess, threading, wave, json
+from PyQt6.QtCore import Qt
+import ui
 from PyQt6.QtWidgets import QApplication, QDialog, QLabel, QPushButton, QVBoxLayout
 import core
 
@@ -19,23 +21,28 @@ def train(parent, name, folder, mic, count):
     pool = ["{} clip that", "oh wow, {} clip that", "no way, {} clip that", "{} clip that please",
             "okay {} clip that", "that was crazy, {} clip that", "quick, {} clip that"]
     out = os.path.join(folder, "Voice samples"); os.makedirs(out, exist_ok=True)
-    d = QDialog(parent); box = QVBoxLayout(d); label = QLabel(); go = QPushButton("Record (4 seconds)")
-    box.addWidget(label); box.addWidget(go); box.addWidget(QPushButton("Skip", clicked=d.reject))
+    d, box = ui.popup(parent, "🎙  Voice training", "Speak normally, the way you would while playing.")
+    label = QLabel(objectName="title", wordWrap=True, alignment=Qt.AlignmentFlag.AlignCenter); label.setMinimumHeight(120)
+    go = QPushButton("●  Record (4 seconds)", objectName="big"); box.addWidget(label); box.addWidget(go)
+    box.addWidget(QPushButton("Skip", clicked=d.reject))
     todo = random.sample(pool, count) if count > 1 else [pool[0]]
     heard = []
     def show(): label.setText(f'{len(heard)+1}/{count}  Press Record, then say:\n\n"{todo[len(heard)].format(name)}"')
     def record():
         go.setEnabled(False); label.setText("● Recording… speak now"); got = []
         def work():
-            p = subprocess.Popen(["parec", "--raw", "--format=s16le", "--rate=16000", "--channels=1",
-                                  *([f"--device={mic}"] if mic else [])], stdout=subprocess.PIPE)
-            timer = threading.Timer(6, p.kill); timer.start()
+            p = subprocess.Popen(["parec", "--raw", "--format=s16le", "--rate=16000", "--channels=1", "--latency-msec=100",
+                                  *([f"--device={mic}"] if mic else [])], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            timer = threading.Timer(8, p.kill); timer.start()
             got.append(p.stdout.read(128000)); timer.cancel(); p.kill()
+            got.append(p.stderr.read().decode(errors='replace').strip())
         t = threading.Thread(target=work); t.start()
         while t.is_alive(): QApplication.processEvents(); t.join(.05)
         go.setEnabled(True)
         if len(got[0]) < 64000:
-            return label.setText("No microphone audio. Check the microphone in Settings.")
+            return label.setText(f"Only {len(got[0])/32000:.1f} s of audio arrived. {got[1][-150:] or 'Pick another microphone in Settings.'}")
+        if max(map(abs, memoryview(got[0][:len(got[0])//2*2]).cast("h"))) < 200:
+            return label.setText("The microphone is silent. Check that it isn't muted, or pick another one in Settings.")
         with wave.open(os.path.join(out, f"{name}_{random.randrange(10**8)}.wav"), "wb") as w:
             w.setparams((1, 2, 16000, 0, "NONE", "")); w.writeframes(got[0])
         heard.append(core.transcribe(got[0]))

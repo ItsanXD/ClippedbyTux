@@ -3,7 +3,7 @@ from PyQt6.QtCore import *
 from PyQt6.QtGui import *
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import *
-import core, hotkey, extras, shutil
+import core, hotkey, extras, shutil, json, ui
 
 cfg = None
 def get(k, d): return cfg.value(k, d, type(d))
@@ -19,6 +19,13 @@ QPushButton:hover{{border:2px solid {a}}} QPushButton:pressed{{background:{b};co
 #hero{{background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #000,stop:1 #06240f);border:2px solid {g};border-radius:16px}}
 #big{{background:{g};color:#000;font-size:18px;font-weight:bold;padding:16px 28px}} #title{{font-size:24px;font-weight:bold}} #stat{{background:#0d0d0d;border-radius:10px;padding:10px}}
 #card,#tip{{background:#0a0a0a;border:2px solid {g};border-radius:12px}}
+#popup{{background:#050505;border:2px solid {g};border-radius:18px}}
+#banner{{background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 {b},stop:1 #000);font-size:22px;font-weight:bold;padding:18px 22px;border-radius:14px}}
+#hint{{color:#cfcfcf;font-size:13px}} #c1{{color:{a}}} #c2{{color:{b}}}
+QCheckBox::indicator{{width:38px;height:20px;border-radius:10px;background:#171717;border:1px solid {b}}} QCheckBox::indicator:checked{{background:{g}}}
+QScrollArea{{border:none}} QScrollBar:vertical{{width:8px;background:#000}} QScrollBar::handle:vertical{{background:{b};border-radius:4px;min-height:40px}}
+QScrollBar::add-line,QScrollBar::sub-line{{height:0}} QComboBox QAbstractItemView{{background:#0d0d0d;selection-background-color:{b};selection-color:#000}}
+QLineEdit:focus,QTextEdit:focus,QComboBox:focus{{border:2px solid {a}}}
 QSlider::groove:horizontal{{height:6px;background:#171717}} QSlider::sub-page:horizontal{{background:{g}}}
 QSlider::handle:horizontal{{background:{a};width:16px;margin:-5px 0;border-radius:8px}}"""
 
@@ -56,6 +63,7 @@ class Tour(QWidget):
         if i >= len(self.steps): return self.end()
         self.i = max(i, 0); page, target, text = self.steps[self.i]
         self.win.show_page(page); QApplication.processEvents()
+        if page == 5: self.win.stack.widget(5).ensureWidgetVisible(target); QApplication.processEvents()
         r = QRect(target.mapTo(self.win, QPoint()), target.size()).adjusted(-6, -6, 6, 6)
         self.anim.setStartValue(self.hole if self.hole.isValid() else r); self.anim.setEndValue(r); self.anim.start()
         self.text.setText(f"{self.i+1}/{len(self.steps)}  {text}")
@@ -90,7 +98,7 @@ class Window(QMainWindow):
         first.addWidget(button("● Clip now", self.clip, "big"))
         stats = QHBoxLayout(); h.addLayout(stats); self.stats = [QLabel() for _ in range(4)]
         for s in self.stats: s.setObjectName("stat"); stats.addWidget(s)
-        self.hero = hero; main.addWidget(hero)
+        self.hero = hero; main.addWidget(hero); ui.glow(hero, get("c2", "#00a843"))
         self.stack = QStackedWidget(); main.addWidget(self.stack)
         logo = QLabel("▶ ClippedbyTux"); logo.setObjectName("title"); side.addWidget(logo)
         self.nav, self.lists = [], []
@@ -112,35 +120,46 @@ class Window(QMainWindow):
         self.header(); self.show_page(0)
 
     def settings(self):
-        page = QWidget(); f = QFormLayout(page); area = QScrollArea(widgetResizable=True); area.setWidget(page); self.stack.addWidget(area)
+        page = QWidget(); col = QVBoxLayout(page); col.setSpacing(18); col.setContentsMargins(6, 6, 18, 18)
+        area = QScrollArea(widgetResizable=True); area.setWidget(page); self.stack.addWidget(area)
+        col.addWidget(QLabel("⚙  Settings", objectName="banner"))
+        def card(title, hint):
+            box, form = ui.card(title, hint); col.addWidget(box); return form
         def combo(key, items, default, after=lambda: None, edit=False):
             c = QComboBox(); c.addItems(items); c.setEditable(edit); c.setCurrentText(get(key, default))
             c.currentTextChanged.connect(lambda v: (cfg.setValue(key, v), after())); return c
-        self.length = combo("len", ["15", "30", "45", "60"], "30"); f.addRow("Clip length (seconds)", self.length)
+        f = card("✂  Clipping", "How much of the past to save, and the key that saves it.")
+        self.length = combo("len", ["15", "30", "45", "60"], "30", self.refresh); f.addRow("Clip length (seconds)", self.length)
         self.keys = QKeySequenceEdit(QKeySequence(get("key", "Ctrl+Alt+C"))); f.addRow("Clip shortcut", self.keys)
         f.addRow("", button("Apply shortcut", self.bind))
-        self.name = QLineEdit(get("name", "Capri")); f.addRow('Voice name ("Name, clip that")', self.name)
+        f = card("🎙  Voice activation", 'Say "Name, clip that". Training helps it recognise your voice.')
+        self.mic = QComboBox(); self.mic.addItem("System default", "")
+        try:
+            out = subprocess.check_output(["pactl", "-f", "json", "list", "sources"], env={**os.environ, "LC_ALL": "C.UTF-8"})
+            for dev in json.loads(out):
+                if not dev["name"].endswith(".monitor"): self.mic.addItem(dev.get("description") or dev["name"], dev["name"])
+        except (OSError, ValueError, subprocess.CalledProcessError): pass
+        self.mic.setCurrentIndex(max(0, self.mic.findData(get("mic", ""))))
+        self.mic.currentIndexChanged.connect(lambda: (cfg.setValue("mic", self.mic.currentData()), self.record(), self.voice()))
+        f.addRow("Microphone", self.mic)
+        self.name = QLineEdit(get("name", "Capri")); f.addRow("Voice name", self.name)
         f.addRow("", button("Apply name and test", self.rename))
+        f.addRow("Voice training", button("Record 5 samples", lambda: self.train(5)))
+        f = card("🎚  Audio mix", "Volume of each source in your saved clips.")
         self.vol = []
         for key, label in (("v_voice", "Voice Chat Volume"), ("v_game", "Ingame Volume"), ("v_mic", "Microphone Volume")):
             s = QSlider(Qt.Orientation.Horizontal, maximum=100); s.setValue(get(key, 100)); n = QLabel(f"{s.value()}%")
             s.valueChanged.connect(lambda v, k=key, n=n: (cfg.setValue(k, v), n.setText(f"{v}%")))
             h = QHBoxLayout(); h.addWidget(s); h.addWidget(n); f.addRow(label, h); self.vol.append(s)
-        f.addRow("Voice chat app (Discord)", combo("app", ["WEBRTC VoiceEngine", "Discord", "vesktop"], "WEBRTC VoiceEngine", self.record, True))
-        self.mic = QComboBox(); self.mic.addItem("System default", "")
-        for line in subprocess.run(["pactl", "list", "short", "sources"], capture_output=True, text=True).stdout.splitlines():
-            dev = line.split("\t")[1]
-            if not dev.endswith(".monitor"): self.mic.addItem(dev, dev)
-        self.mic.setCurrentIndex(max(0, self.mic.findData(get("mic", ""))))
-        self.mic.currentIndexChanged.connect(lambda: (cfg.setValue("mic", self.mic.currentData()), self.record(), self.voice()))
-        f.addRow("Microphone", self.mic)
-        snd = QCheckBox(); snd.setChecked(get("sounds", True)); snd.toggled.connect(lambda v: cfg.setValue("sounds", v)); f.addRow("Click and clip sounds", snd)
-        f.addRow("Voice training", button("Record 5 samples", lambda: self.train(5)))
+        f.addRow("Voice chat app", combo("app", ["WEBRTC VoiceEngine", "Discord", "vesktop"], "WEBRTC VoiceEngine", self.record, True))
+        snd = QCheckBox("Play click and clip sounds"); snd.setChecked(get("sounds", True)); snd.toggled.connect(lambda v: cfg.setValue("sounds", v)); f.addRow("", snd)
+        f = card("🎨  Appearance", "Make it yours.")
         f.addRow("Clip layout", combo("layout", ["List", "Grid", "Compact"], "List", self.refresh))
         for key, default, label in (("c1", "#00ff66", "Outline color"), ("c2", "#00a843", "Gradient color")):
-            f.addRow(label, button("Choose…", lambda k=key, d=default: self.color(k, d)))
+            f.addRow(label, button("●  Choose color…", lambda k=key, d=default: self.color(k, d), key))
         f.addRow("", button("Reset colors", lambda: (cfg.remove("c1"), cfg.remove("c2"), QApplication.instance().setStyleSheet(style()))))
-        self.folder = button(get("folder", os.path.expanduser("~/Videos/Clips")), self.pick); f.addRow("Storage drive / folder", self.folder)
+        f = card("💾  Storage and help", "Where new clips are saved.")
+        self.folder = button(get("folder", os.path.expanduser("~/Videos/Clips")), self.pick); f.addRow("Folder", self.folder)
         f.addRow("", button("Replay tour", self.tour))
 
     def color(self, key, default):
@@ -151,6 +170,10 @@ class Window(QMainWindow):
         if d: self.folder.setText(d); cfg.setValue("folder", d)
     def show_page(self, i):
         self.stack.setCurrentIndex(i); self.hero.setVisible(i < 2)
+        page = self.stack.widget(i)
+        if i in (2, 3):
+            fade = QGraphicsOpacityEffect(page); page.setGraphicsEffect(fade)
+            self.fade = QPropertyAnimation(fade, b"opacity", self, duration=250, startValue=0.0, endValue=1.0); self.fade.start()
         for n, b in enumerate(self.nav): b.setChecked(n == i)
         self.refresh()
     def sql(self, q, args=(), refresh=True):
@@ -172,8 +195,12 @@ class Window(QMainWindow):
         if not rows: g.addWidget(QLabel(f'No clips yet.\n\nSay "{get("name", "Capri")}, clip that", press {get("key", "Ctrl+Alt+C")} or use Clip now.', alignment=Qt.AlignmentFlag.AlignCenter, objectName="card", minimumHeight=200))
         self.lists[i].setWidget(page)
     def delete(self, path):
-        if QMessageBox.question(self, "Delete", "Permanently delete this clip?") == QMessageBox.StandardButton.Yes:
+        if self.confirm():
             os.remove(path); self.sql("DELETE FROM clips WHERE path=?", (path,))
+    def confirm(self):
+        d, box = ui.popup(self, "Delete clip?", "The video file is removed permanently.")
+        box.addWidget(button("Delete", d.accept, "big")); box.addWidget(button("Keep it", d.reject))
+        return d.exec()
     def say(self, text):
         if text == "heard": return self.clip()
         self.status.setText(text); self.tray.showMessage("ClippedbyTux", text); self.refresh()
@@ -222,18 +249,23 @@ class Window(QMainWindow):
             self.busy = False; self.msg.emit(text)
         threading.Thread(target=work).start()
     def header(self):
-        self.me.setText(get("display", "Profile")); self.me.setIcon(QIcon(get("pic", ""))); self.me.setIconSize(QSize(32, 32))
+        self.me.setText(get("display", "Profile")); self.me.setIcon(QIcon(ui.avatar(get("pic", ""), get("display", "?")[:1] or "?", get("c1", "#00ff66")))); self.me.setIconSize(QSize(32, 32))
     def profile(self):
-        d = QDialog(self); d.setWindowTitle("Your profile"); f = QFormLayout(d); pic = [get("pic", "")]
+        d, box = ui.popup(self, "Your profile", "This is how you appear in ClippedbyTux."); pic = [get("pic", "")]
+        face = QLabel(alignment=Qt.AlignmentFlag.AlignCenter); box.addWidget(face)
+        user, disp, bio = QLineEdit(get("user", "")), QLineEdit(get("display", "")), QTextEdit(get("bio", "")); bio.setFixedHeight(80)
+        def draw(): face.setPixmap(ui.avatar(pic[0], (disp.text() or "?")[0], get("c1", "#00ff66"), 112))
         def choose():
             p = QFileDialog.getOpenFileName(d, "Picture", "", "Images (*.png *.jpg *.jpeg)")[0]
             if p:
                 img = QImage(p); s = min(img.width(), img.height()); pic[0] = str(core.DATA / "avatar.png")
-                img.copy((img.width()-s)//2, (img.height()-s)//2, s, s).scaled(256, 256).save(pic[0])
-        f.addRow("Profile picture", button("Choose…", choose))
-        user, disp, bio = QLineEdit(get("user", "")), QLineEdit(get("display", "")), QTextEdit(get("bio", ""))
-        f.addRow("Username", user); f.addRow("Display name", disp); f.addRow("Biography (160)", bio)
-        f.addRow(button("Save", lambda: d.accept() if user.text() and disp.text() else None))
+                img.copy((img.width()-s)//2, (img.height()-s)//2, s, s).scaled(256, 256).save(pic[0]); draw()
+        box.addWidget(button("Change picture", choose))
+        for label, w, hint in (("Username", user, "tux_clipper"), ("Display name", disp, "Tux"), ("Biography", bio, "Tell people about yourself")):
+            box.addWidget(QLabel(label)); w.setPlaceholderText(hint); box.addWidget(w)
+        disp.textChanged.connect(draw); draw()
+        box.addWidget(button("Save profile", lambda: d.accept() if user.text() and disp.text() else None, "big"))
+        box.addWidget(button("Cancel", d.reject))
         if d.exec():
             for k, v in (("user", user.text()), ("display", disp.text()), ("bio", bio.toPlainText()[:160]), ("pic", pic[0])): cfg.setValue(k, v)
             self.header()
