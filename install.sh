@@ -10,7 +10,7 @@ if [ ! -d "$D/model" ]; then
   curl -L -o /tmp/vosk.zip https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
   unzip -oq /tmp/vosk.zip -d "$D" && mv "$D/vosk-model-small-en-us-0.15" "$D/model"
 fi
-sudo install -Dm644 app.py core.py hotkey.py extras.py ui.py fx.py icon.svg -t /usr/lib/clippedbytux
+sudo install -Dm644 app.py core.py hotkey.py extras.py ui.py fx.py pages.py icon.svg -t /usr/lib/clippedbytux
 printf '%s\n' '#!/bin/sh' 'exec "$HOME/.local/share/clippedbytux/venv/bin/python" /usr/lib/clippedbytux/app.py "$@"' | sudo tee /usr/bin/clippedbytux >/dev/null
 sudo chmod 755 /usr/bin/clippedbytux
 printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=ClippedbyTux' 'Exec=clippedbytux' 'Icon=/usr/lib/clippedbytux/icon.svg' 'Categories=AudioVideo;' | sudo tee /usr/share/applications/clippedbytux.desktop >/dev/null

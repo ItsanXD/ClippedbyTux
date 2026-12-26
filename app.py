@@ -3,7 +3,7 @@ from PyQt6.QtCore import *
 from PyQt6.QtGui import *
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import *
-import core, hotkey, extras, shutil, json, ui, fx
+import core, hotkey, extras, shutil, json, ui, fx, pages, time
 
 cfg = None
 def get(k, d): return cfg.value(k, d, type(d))
@@ -21,6 +21,9 @@ QLineEdit:focus,QTextEdit:focus,QComboBox:focus{{border:1px solid {a}}}
 #title{{font-size:21px;font-weight:bold}} #hint{{color:#a1a1aa;font-size:13px}} #c1{{color:{a}}} #c2{{color:{b}}}
 #stat{{background:rgba(32,32,36,215);border:1px solid #34343a;border-radius:12px;padding:12px}}
 #card{{background:#111114;border:1px solid #27272c;border-radius:14px}} #card:hover{{background:#16161a;border-color:{b}}}
+#profile{{background:#111114;border:1px solid #2c2c31;border-radius:14px}} #profile QWidget{{background:transparent}}
+#profile #section{{background:#1a1a1e;border-radius:10px}} #profile #edit{{background:{g};color:#000;font-weight:bold;border:none;border-radius:8px}}
+#tile{{background:#111114;font-size:18px;padding:22px}} #pick{{font-size:22px}} #pick:checked{{border:2px solid {a}}} QListWidget{{background:#1a1a1e;border-radius:10px}}
 #tip,#popup{{background:#111114;border:2px solid {g};border-radius:18px}}
 #banner{{background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 {b},stop:.6 #17171b,stop:1 #0e0e10);font-size:22px;font-weight:bold;padding:18px 22px;border-radius:14px}}
 QCheckBox::indicator{{width:38px;height:20px;border-radius:10px;background:#27272c;border:1px solid #3a3a40}} QCheckBox::indicator:checked{{background:{g}}}
@@ -33,7 +36,7 @@ def button(text, fn, name=""):
     w = QPushButton(text); w.setObjectName(name); w.clicked.connect(lambda: fn()); return w
 
 class Card(QFrame):
-    def __init__(self, win, path, secs, fav):
+    def __init__(self, win, path, secs, fav, folder=None):
         super().__init__(); self.setObjectName("card"); self.path = path
         grid = get("layout", "List") == "Grid"
         box = QVBoxLayout(self) if grid else QHBoxLayout(self)
@@ -44,7 +47,7 @@ class Card(QFrame):
         self.fav = fav
         self.star = button("★" if fav else "☆", lambda: win.sql("UPDATE clips SET fav=? WHERE path=?", (not fav, path)))
         self.star.setVisible(bool(fav)); box.addWidget(self.star)
-        box.addWidget(button("Play", self.play)); box.addWidget(button("Delete", lambda: win.delete(path)))
+        box.addWidget(button("Play", self.play)); box.addWidget(button("Remove", lambda: win.sql("DELETE FROM folder_clips WHERE folder=? AND path=?", (folder, path))) if folder else button("Delete", lambda: win.delete(path)))
     def play(self): QDesktopServices.openUrl(QUrl.fromLocalFile(self.path))
     def enterEvent(self, e): self.star.show()
     def leaveEvent(self, e): self.star.setVisible(bool(self.fav))
@@ -63,7 +66,7 @@ class Tour(QWidget):
         if i >= len(self.steps): return self.end()
         self.i = max(i, 0); page, target, text = self.steps[self.i]
         self.win.show_page(page); QApplication.processEvents()
-        if page == 5: self.win.stack.widget(5).ensureWidgetVisible(target); QApplication.processEvents()
+        if page == 4: self.win.stack.widget(4).ensureWidgetVisible(target); QApplication.processEvents()
         r = QRect(target.mapTo(self.win, QPoint()), target.size()).adjusted(-6, -6, 6, 6)
         self.anim.setStartValue(self.hole if self.hole.isValid() else r); self.anim.setEndValue(r); self.anim.start()
         self.text.setText(f"{self.i+1}/{len(self.steps)}  {text}")
@@ -93,7 +96,7 @@ class Window(QMainWindow):
         line = QFrame(); line.setFixedWidth(1); line.setStyleSheet("background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #222226,stop:.5 #55555e,stop:1 #222226)"); row.addWidget(line)
         main = QVBoxLayout(); main.setContentsMargins(18, 14, 18, 14); main.setSpacing(14); row.addLayout(main, 1)
         top = QHBoxLayout(); main.addLayout(top); self.status = QLabel(); top.addWidget(self.status, 1)
-        self.me = button("", lambda: self.show_page(4)); self.me.setLayoutDirection(Qt.LayoutDirection.RightToLeft); top.addWidget(self.me)
+        self.me = button("", lambda: self.show_page(3)); self.me.setLayoutDirection(Qt.LayoutDirection.RightToLeft); top.addWidget(self.me)
         hero = fx.Hero(get); h = QVBoxLayout(hero); h.setContentsMargins(20, 18, 20, 34); first = QHBoxLayout(); h.addLayout(first)
         title = QLabel("Ready to clip"); title.setObjectName("title"); first.addWidget(title, 1)
         first.addWidget(button("Open clips folder", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(self.folder.text()))))
@@ -104,22 +107,26 @@ class Window(QMainWindow):
         self.stack = QStackedWidget(); main.addWidget(self.stack)
         logo = QLabel("▶ ClippedbyTux"); logo.setObjectName("title"); side.addWidget(logo)
         self.nav, self.lists = [], []
-        for i, name in enumerate(("▶  My Clips", "★  Favorites", "＋  Add Friend", "☺  My Friends", "●  Profile", "⚙  Settings")):
+        for i, name in enumerate(("▶  My Clips", "★  Favorites", "🗀  Folders", "●  Profile", "⚙  Settings")):
             b = button(name, lambda i=i: self.show_page(i), "nav"); b.setCheckable(True); b.setFixedWidth(170)
-            if i == 5: side.addStretch()
+            if i == 4: side.addStretch()
             side.addWidget(b); self.nav.append(b)
         for _ in range(2):
             area = QScrollArea(widgetResizable=True); self.stack.addWidget(area); self.lists.append(area)
         for _ in range(2):
-            self.stack.addWidget(QLabel("Friends need an online server, which isn't built yet.", alignment=Qt.AlignmentFlag.AlignCenter))
-        self.stack.addWidget(button("Edit profile", self.profile))
+            self.stack.addWidget(QScrollArea(widgetResizable=True))
+        self.opened = None
+        self.sql("CREATE TABLE IF NOT EXISTS folders(id INTEGER PRIMARY KEY, name TEXT, icon TEXT)", refresh=False)
+        self.sql("CREATE TABLE IF NOT EXISTS folder_clips(folder INT, path TEXT, UNIQUE(folder,path))", refresh=False)
+        if not get("since", ""): cfg.setValue("since", time.strftime("%d %b %Y"))
+        self.pop = None
         self.bar = QFrame(self.side); self.settings(); os.makedirs(self.folder.text(), exist_ok=True)
         self.msg.connect(self.say); self.trig.connect(self.clip)
         self.tray = QSystemTrayIcon(QIcon(str(core.DATA.parent / "none")), self)
         self.tray.setIcon(QApplication.windowIcon()); menu = QMenu(self)
         menu.addAction("Open", self.showNormal); menu.addAction("Save clip", self.clip); menu.addAction("Quit", QApplication.quit)
         self.tray.setContextMenu(menu); self.tray.show()
-        self.header(); self.show_page(0)
+        self.me.installEventFilter(self); self.header(); self.show_page(0)
 
     def settings(self):
         page = QWidget(); col = QVBoxLayout(page); col.setSpacing(18); col.setContentsMargins(6, 6, 18, 18)
@@ -171,7 +178,7 @@ class Window(QMainWindow):
         d = QFileDialog.getExistingDirectory(self, "Clip folder", self.folder.text())
         if d: self.folder.setText(d); cfg.setValue("folder", d)
     def show_page(self, i):
-        self.stack.setCurrentIndex(i); self.hero.setVisible(i < 2)
+        self.stack.setCurrentIndex(i); self.hero.setVisible(i < 2); self.opened = None
         for n, b in enumerate(self.nav): b.setChecked(n == i)
         self.refresh(); fx.Cover(self.stack)
         if not self.findChild(Tour):
@@ -194,7 +201,12 @@ class Window(QMainWindow):
         return rows
     def refresh(self):
         i = self.stack.currentIndex()
-        if i > 1: return
+        if i == 2: return self.stack.widget(2).setWidget(pages.folders_page(self))
+        if i == 3:
+            page = QWidget(); box = QHBoxLayout(page); card = pages.profile_card(get, False, len(self.clips()), self.profile)
+            card.setMaximumWidth(720); box.addWidget(card, 1, Qt.AlignmentFlag.AlignTop); return self.stack.widget(3).setWidget(page)
+        if i > 3: return
+        self.hero.setVisible(i == 0 or any(r[2] for r in self.clips()))
         all_ = [r for r in self.sql("SELECT path,fav FROM clips", refresh=False) if os.path.exists(r[0])]
         free = shutil.disk_usage(self.folder.text()).free / 1e9 if os.path.isdir(self.folder.text()) else 0
         for s, t in zip(self.stats, (f"Clips\n{len(all_)}", f"Favorites\n{sum(r[1] for r in all_)}", f"Free space\n{free:.0f} GB", f"Clip length\n{self.length.currentText()} s")): s.setText(t)
@@ -202,13 +214,29 @@ class Window(QMainWindow):
         rows = [r for r in self.sql("SELECT path,secs,fav FROM clips ORDER BY rowid DESC", refresh=False) if os.path.exists(r[0]) and (i == 0 or r[2])]
         cols = 3 if get("layout", "List") == "Grid" else 1
         for n, r in enumerate(rows): g.addWidget(Card(self, *r), n // cols, n % cols)
-        if not rows: g.addWidget(QLabel(f'No clips yet.\n\nSay "{get("name", "Capri")}, clip that", press {get("key", "Ctrl+Alt+C")} or use Clip now.', alignment=Qt.AlignmentFlag.AlignCenter, objectName="card", minimumHeight=200))
+        if not rows and i == 1: g.addWidget(QLabel("No Favorites yet!", alignment=Qt.AlignmentFlag.AlignCenter, objectName="title", minimumHeight=300))
+        elif not rows: g.addWidget(QLabel(f'No clips yet.\n\nSay "{get("name", "Capri")}, clip that", press {get("key", "Ctrl+Alt+C")} or use Clip now.', alignment=Qt.AlignmentFlag.AlignCenter, objectName="card", minimumHeight=200))
         self.lists[i].setWidget(page)
+    def clips(self):
+        return [r for r in self.sql("SELECT path,secs,fav FROM clips ORDER BY rowid DESC", refresh=False) if os.path.exists(r[0])]
+    def card(self, *row): return Card(self, *row)
+    def peek(self):
+        if self.pop: return
+        self.pop = pages.profile_card(get, True, 0, self.profile); self.pop.setParent(self); self.pop.setFixedWidth(320); self.pop.adjustSize()
+        at = self.me.mapTo(self, QPoint(self.me.width(), self.me.height()))
+        self.pop.move(at.x() - 320, at.y() + 4); self.pop.show(); self.pop.raise_(); fx.Cover(self.pop, "#111114")
+        self.watch = QTimer(self, interval=250); self.watch.timeout.connect(self.unpeek); self.watch.start()
+    def unpeek(self, force=False):
+        if self.pop and (force or not (self.pop.underMouse() or self.me.underMouse())):
+            self.watch.stop(); self.pop.hide(); self.pop.deleteLater(); self.pop = None
+    def eventFilter(self, o, e):
+        if o is self.me and e.type() == QEvent.Type.Enter: self.peek()
+        return False
     def delete(self, path):
-        if self.confirm():
-            os.remove(path); self.sql("DELETE FROM clips WHERE path=?", (path,))
-    def confirm(self):
-        d, box = ui.popup(self, "Delete clip?", "The video file is removed permanently.")
+        if self.confirm("Delete clip?", "The video file is removed permanently."):
+            os.remove(path); self.sql("DELETE FROM folder_clips WHERE path=?", (path,), refresh=False); self.sql("DELETE FROM clips WHERE path=?", (path,))
+    def confirm(self, title, hint):
+        d, box = ui.popup(self, title, hint)
         box.addWidget(button("Delete", d.accept, "big")); box.addWidget(button("Keep it", d.reject))
         return d.exec()
     def say(self, text):
@@ -261,6 +289,7 @@ class Window(QMainWindow):
     def header(self):
         self.me.setText(get("display", "Profile")); self.me.setIcon(QIcon(ui.avatar(get("pic", ""), get("display", "?")[:1] or "?", get("c1", "#00ff66")))); self.me.setIconSize(QSize(32, 32))
     def profile(self):
+        self.unpeek(True)
         d, box = ui.popup(self, "Your profile", "This is how you appear in ClippedbyTux."); pic = [get("pic", "")]
         face = QLabel(alignment=Qt.AlignmentFlag.AlignCenter); box.addWidget(face)
         user, disp, bio = QLineEdit(get("user", "")), QLineEdit(get("display", "")), QTextEdit(get("bio", "")); bio.setFixedHeight(80)
@@ -270,23 +299,28 @@ class Window(QMainWindow):
             if p:
                 img = QImage(p); s = min(img.width(), img.height()); pic[0] = str(core.DATA / "avatar.png")
                 img.copy((img.width()-s)//2, (img.height()-s)//2, s, s).scaled(256, 256).save(pic[0]); draw()
-        box.addWidget(button("Change picture", choose))
+        box.addWidget(button("Change picture", choose)); tint = [get("banner", get("c2", "#00a843"))]
+        def banner():
+            c = QColorDialog.getColor(QColor(tint[0]), d)
+            if c.isValid(): tint[0] = c.name()
+        box.addWidget(button("Banner color…", banner))
         for label, w, hint in (("Username", user, "tux_clipper"), ("Display name", disp, "Tux"), ("Biography", bio, "Tell people about yourself")):
             box.addWidget(QLabel(label)); w.setPlaceholderText(hint); box.addWidget(w)
         disp.textChanged.connect(draw); draw()
         box.addWidget(button("Save profile", lambda: d.accept() if user.text() and disp.text() else None, "big"))
         box.addWidget(button("Cancel", d.reject))
         if d.exec():
-            for k, v in (("user", user.text()), ("display", disp.text()), ("bio", bio.toPlainText()[:160]), ("pic", pic[0])): cfg.setValue(k, v)
-            self.header()
+            for k, v in (("user", user.text()), ("display", disp.text()), ("bio", bio.toPlainText()[:160]), ("pic", pic[0]), ("banner", tint[0])): cfg.setValue(k, v)
+            self.header(); self.refresh()
     def tour(self):
         n, s = self.nav, self.stack
         Tour(self, [(0, n[0], "My Clips: your saved clips. Hover one to reveal ☆."), (1, n[1], "Favorites: clips you starred."),
-            (2, n[2], "Add Friend: not available until there is a server."), (3, n[3], "My Friends: also needs the server."),
-            (4, n[4], "Profile: edit your picture and names."), (0, self.me, "Your profile is also here."),
-            (5, n[5], "Settings, where everything below lives."), (5, self.length, "Pick 15, 30, 45 or 60 seconds."),
-            (5, self.name, "Type your voice name, then press the test button below."), (5, self.name, "Voice training: say five short phrases so it learns how you sound."), (5, self.keys, "Or set a keyboard shortcut."),
-            (5, self.vol[0], "Mix voice chat, game and mic volumes."), (5, s.widget(5), "Scroll here for layout, outline colors and storage.")])
+            (2, n[2], "Folders: press Create Folder, then open it and use Add Clip."),
+            (3, n[3], "Profile: your profile card. Edit it here."), (0, self.me, "Hover here for a quick look at your profile."),
+            (4, n[4], "Settings, where everything below lives."), (4, self.length, "Pick 15, 30, 45 or 60 seconds."),
+            (4, self.name, "Type your voice name, then press the test button below."), (4, self.name, "Voice training: say five short phrases so it learns how you sound."),
+            (4, self.keys, "Or set a keyboard shortcut."), (4, self.vol[0], "Mix voice chat, game and mic volumes."),
+            (4, s.widget(4), "Scroll here for layout, outline colors and storage.")])
     def resizeEvent(self, e):
         super().resizeEvent(e); QTimer.singleShot(0, lambda: self.slide(self.nav[self.stack.currentIndex()]))
     def closeEvent(self, e):
