@@ -3,7 +3,7 @@ from PyQt6.QtCore import *
 from PyQt6.QtGui import *
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import *
-import core, hotkey, extras, shutil, json, ui
+import core, hotkey, extras, shutil, json, ui, fx
 
 cfg = None
 def get(k, d): return cfg.value(k, d, type(d))
@@ -11,23 +11,23 @@ def get(k, d): return cfg.value(k, d, type(d))
 def style():
     a, b = get("c1", "#00ff66"), get("c2", "#00a843")
     g = f"qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 {a},stop:1 {b})"
-    return f"""QWidget{{background:#000;color:#fff;font-size:14px}} QLabel{{background:transparent}}
-QPushButton,QComboBox,QLineEdit,QKeySequenceEdit,QTextEdit{{background:#0d0d0d;border:1px solid {b};border-radius:8px;padding:8px}}
-QPushButton:hover{{border:2px solid {a}}} QPushButton:pressed{{background:{b};color:#000}}
-#nav{{text-align:left;border:none;background:#000;padding:12px}} #nav:hover{{background:#111}}
-#nav:checked{{background:#171717;border-left:3px solid {a}}}
-#hero{{background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #000,stop:1 #06240f);border:2px solid {g};border-radius:16px}}
-#big{{background:{g};color:#000;font-size:18px;font-weight:bold;padding:16px 28px}} #title{{font-size:24px;font-weight:bold}} #stat{{background:#0d0d0d;border-radius:10px;padding:10px}}
-#card,#tip{{background:#0a0a0a;border:2px solid {g};border-radius:12px}}
-#popup{{background:#050505;border:2px solid {g};border-radius:18px}}
-#banner{{background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 {b},stop:1 #000);font-size:22px;font-weight:bold;padding:18px 22px;border-radius:14px}}
-#hint{{color:#cfcfcf;font-size:13px}} #c1{{color:{a}}} #c2{{color:{b}}}
-QCheckBox::indicator{{width:38px;height:20px;border-radius:10px;background:#171717;border:1px solid {b}}} QCheckBox::indicator:checked{{background:{g}}}
-QScrollArea{{border:none}} QScrollBar:vertical{{width:8px;background:#000}} QScrollBar::handle:vertical{{background:{b};border-radius:4px;min-height:40px}}
-QScrollBar::add-line,QScrollBar::sub-line{{height:0}} QComboBox QAbstractItemView{{background:#0d0d0d;selection-background-color:{b};selection-color:#000}}
-QLineEdit:focus,QTextEdit:focus,QComboBox:focus{{border:2px solid {a}}}
-QSlider::groove:horizontal{{height:6px;background:#171717}} QSlider::sub-page:horizontal{{background:{g}}}
-QSlider::handle:horizontal{{background:{a};width:16px;margin:-5px 0;border-radius:8px}}"""
+    return f"""QWidget{{background:#000;color:#f4f4f5;font-size:14px}} QLabel,QCheckBox,#clear,#clear QWidget{{background:transparent}}
+#side,#side QLabel{{background:#0b0b0d}} #side QPushButton{{background:transparent}}
+QPushButton,QComboBox,QLineEdit,QKeySequenceEdit,QTextEdit{{background:#1a1a1e;border:1px solid #303036;border-radius:10px;padding:9px}}
+QPushButton:hover,QComboBox:hover,QLineEdit:hover{{background:#232328;border-color:{b}}} QPushButton:pressed{{background:{b};color:#000}}
+QLineEdit:focus,QTextEdit:focus,QComboBox:focus{{border:1px solid {a}}}
+#side #nav{{text-align:left;border:none;padding:13px 16px;color:#a1a1aa}} #side #nav:hover{{background:#151518;color:#fff}} #side #nav:checked{{background:#1d1d21;color:#fff}}
+#big{{background:{g};border:none;color:#000;font-size:17px;font-weight:bold;padding:14px 28px}}
+#title{{font-size:21px;font-weight:bold}} #hint{{color:#a1a1aa;font-size:13px}} #c1{{color:{a}}} #c2{{color:{b}}}
+#stat{{background:rgba(32,32,36,215);border:1px solid #34343a;border-radius:12px;padding:12px}}
+#card{{background:#111114;border:1px solid #27272c;border-radius:14px}} #card:hover{{background:#16161a;border-color:{b}}}
+#tip,#popup{{background:#111114;border:2px solid {g};border-radius:18px}}
+#banner{{background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 {b},stop:.6 #17171b,stop:1 #0e0e10);font-size:22px;font-weight:bold;padding:18px 22px;border-radius:14px}}
+QCheckBox::indicator{{width:38px;height:20px;border-radius:10px;background:#27272c;border:1px solid #3a3a40}} QCheckBox::indicator:checked{{background:{g}}}
+QScrollArea{{border:none}} QScrollBar:vertical{{width:8px;background:transparent}} QScrollBar::handle:vertical{{background:#3a3a40;border-radius:4px;min-height:40px}} QScrollBar::handle:vertical:hover{{background:{b}}}
+QScrollBar::add-line,QScrollBar::sub-line{{height:0}} QComboBox QAbstractItemView{{background:#1a1a1e;selection-background-color:{b};selection-color:#000}}
+QSlider,QSlider::groove:horizontal{{background:transparent}} QSlider::groove:horizontal{{height:6px;background:#2a2a30;border-radius:3px}} QSlider::sub-page:horizontal{{background:{g};border-radius:3px}}
+QSlider::handle:horizontal{{background:#fff;border:3px solid {a};width:12px;margin:-6px 0;border-radius:9px}}"""
 
 def button(text, fn, name=""):
     w = QPushButton(text); w.setObjectName(name); w.clicked.connect(lambda: fn()); return w
@@ -88,17 +88,19 @@ class Window(QMainWindow):
         self.db = core.DATA / "clips.db"; self.rec = self.stop_voice = None; self.busy = False
         self.sql("CREATE TABLE IF NOT EXISTS clips(path TEXT PRIMARY KEY, secs REAL, fav INT DEFAULT 0)", refresh=False)
         root = QWidget(); self.setCentralWidget(root); row = QHBoxLayout(root)
-        side = QVBoxLayout(); row.addLayout(side)
-        main = QVBoxLayout(); row.addLayout(main, 1)
+        row.setContentsMargins(0, 0, 0, 0); row.setSpacing(0)
+        self.side = QFrame(objectName="side"); side = QVBoxLayout(self.side); side.setContentsMargins(12, 18, 12, 14); side.setSpacing(6); row.addWidget(self.side)
+        line = QFrame(); line.setFixedWidth(1); line.setStyleSheet("background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #222226,stop:.5 #55555e,stop:1 #222226)"); row.addWidget(line)
+        main = QVBoxLayout(); main.setContentsMargins(18, 14, 18, 14); main.setSpacing(14); row.addLayout(main, 1)
         top = QHBoxLayout(); main.addLayout(top); self.status = QLabel(); top.addWidget(self.status, 1)
         self.me = button("", lambda: self.show_page(4)); self.me.setLayoutDirection(Qt.LayoutDirection.RightToLeft); top.addWidget(self.me)
-        hero = QFrame(); hero.setObjectName("hero"); h = QVBoxLayout(hero); first = QHBoxLayout(); h.addLayout(first)
+        hero = fx.Hero(get); h = QVBoxLayout(hero); h.setContentsMargins(20, 18, 20, 34); first = QHBoxLayout(); h.addLayout(first)
         title = QLabel("Ready to clip"); title.setObjectName("title"); first.addWidget(title, 1)
         first.addWidget(button("Open clips folder", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(self.folder.text()))))
         first.addWidget(button("● Clip now", self.clip, "big"))
         stats = QHBoxLayout(); h.addLayout(stats); self.stats = [QLabel() for _ in range(4)]
         for s in self.stats: s.setObjectName("stat"); stats.addWidget(s)
-        self.hero = hero; main.addWidget(hero); ui.glow(hero, get("c2", "#00a843"))
+        self.hero = hero; main.addWidget(hero)
         self.stack = QStackedWidget(); main.addWidget(self.stack)
         logo = QLabel("▶ ClippedbyTux"); logo.setObjectName("title"); side.addWidget(logo)
         self.nav, self.lists = [], []
@@ -111,7 +113,7 @@ class Window(QMainWindow):
         for _ in range(2):
             self.stack.addWidget(QLabel("Friends need an online server, which isn't built yet.", alignment=Qt.AlignmentFlag.AlignCenter))
         self.stack.addWidget(button("Edit profile", self.profile))
-        self.settings(); os.makedirs(self.folder.text(), exist_ok=True)
+        self.bar = QFrame(self.side); self.settings(); os.makedirs(self.folder.text(), exist_ok=True)
         self.msg.connect(self.say); self.trig.connect(self.clip)
         self.tray = QSystemTrayIcon(QIcon(str(core.DATA.parent / "none")), self)
         self.tray.setIcon(QApplication.windowIcon()); menu = QMenu(self)
@@ -170,12 +172,20 @@ class Window(QMainWindow):
         if d: self.folder.setText(d); cfg.setValue("folder", d)
     def show_page(self, i):
         self.stack.setCurrentIndex(i); self.hero.setVisible(i < 2)
-        page = self.stack.widget(i)
-        if i in (2, 3):
-            fade = QGraphicsOpacityEffect(page); page.setGraphicsEffect(fade)
-            self.fade = QPropertyAnimation(fade, b"opacity", self, duration=250, startValue=0.0, endValue=1.0); self.fade.start()
         for n, b in enumerate(self.nav): b.setChecked(n == i)
-        self.refresh()
+        self.refresh(); fx.Cover(self.stack)
+        if not self.findChild(Tour):
+            fx.anim(self, 320, 22, 0, lambda v: self.stack.setContentsMargins(0, v, 0, 0))
+        if i < 2:
+            for n, c in enumerate(self.lists[i].widget().findChildren(Card)[:8]):
+                c.setMaximumHeight(0)
+                fx.anim(c, 260 + n*70, 0, c.sizeHint().height(), c.setMaximumHeight, lambda c=c: c.setMaximumHeight(16777215))
+        QTimer.singleShot(0, lambda: self.slide(self.nav[i]))
+    def slide(self, b):
+        self.bar.setStyleSheet(f"background:{get('c1', '#00ff66')};border-radius:2px"); self.bar.show(); self.bar.raise_()
+        end = QRect(2, b.y() + 8, 4, b.height() - 16)
+        if self.bar.width() != 4: self.bar.setGeometry(end)
+        fx.anim(self, 300, self.bar.geometry() if self.bar.width() == 4 else end, end, self.bar.setGeometry)
     def sql(self, q, args=(), refresh=True):
         con = sqlite3.connect(self.db)
         with con: rows = con.execute(q, args).fetchall()
@@ -277,7 +287,10 @@ class Window(QMainWindow):
             (5, n[5], "Settings, where everything below lives."), (5, self.length, "Pick 15, 30, 45 or 60 seconds."),
             (5, self.name, "Type your voice name, then press the test button below."), (5, self.name, "Voice training: say five short phrases so it learns how you sound."), (5, self.keys, "Or set a keyboard shortcut."),
             (5, self.vol[0], "Mix voice chat, game and mic volumes."), (5, s.widget(5), "Scroll here for layout, outline colors and storage.")])
+    def resizeEvent(self, e):
+        super().resizeEvent(e); QTimer.singleShot(0, lambda: self.slide(self.nav[self.stack.currentIndex()]))
     def closeEvent(self, e):
+        if not e.spontaneous(): return e.accept()  # real Quit, not the window close button
         e.ignore(); self.hide() if QSystemTrayIcon.isSystemTrayAvailable() else self.showMinimized()
 
 def main():
@@ -289,7 +302,7 @@ def main():
     app.setStyleSheet(style()); app.setDesktopFileName("clippedbytux"); app.setQuitOnLastWindowClosed(False)
     app.setWindowIcon(QIcon(os.path.join(os.path.dirname(__file__), "icon.svg")))
     QLocalServer.removeServer(name); server = QLocalServer(); server.listen(name)
-    clicks = Clicks(); app.installEventFilter(clicks)
+    clicks = Clicks(); app.installEventFilter(clicks); effects = fx.Effects(get); app.installEventFilter(effects)
     w = Window()
     def incoming():
         c = server.nextPendingConnection()
