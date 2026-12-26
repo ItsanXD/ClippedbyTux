@@ -1,3 +1,4 @@
+import os
 from PyQt6.QtCore import *
 from PyQt6.QtGui import *
 from PyQt6.QtWidgets import *
@@ -91,7 +92,7 @@ def pick_clips(parent, paths):
     d, box = ui.popup(parent, "Add clips", "Tick the clips to add. They stay in My Clips." if paths else "No other clips to add.")
     items = QListWidget(); box.addWidget(items)
     for p in paths:
-        it = QListWidgetItem(p.rsplit("/", 1)[-1]); it.setData(Qt.ItemDataRole.UserRole, p); it.setCheckState(Qt.CheckState.Unchecked); items.addItem(it)
+        it = QListWidgetItem(p.rsplit("/", 1)[-1].removesuffix(".mp4")); it.setData(Qt.ItemDataRole.UserRole, p); it.setCheckState(Qt.CheckState.Unchecked); items.addItem(it)
     box.addWidget(QPushButton("Add selected", objectName="big", clicked=d.accept)); box.addWidget(QPushButton("Cancel", clicked=d.reject))
     if not d.exec(): return []
     return [items.item(i).data(Qt.ItemDataRole.UserRole) for i in range(items.count()) if items.item(i).checkState() == Qt.CheckState.Checked]
@@ -143,10 +144,11 @@ def folders_page(win):
     return page
 
 def favorite(win, path, secs):
-    tile = Tile(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(path)))
+    tile = Tile(lambda: win.watch(path))
     tile.box.addWidget(thumb(win.thumb_path(path), 300, 170), 0, Qt.AlignmentFlag.AlignCenter)
-    tile.box.addWidget(label(path.rsplit("/", 1)[-1])); row = QHBoxLayout(); tile.box.addLayout(row)
+    tile.box.addWidget(label(path.rsplit("/", 1)[-1].removesuffix(".mp4"))); row = QHBoxLayout(); tile.box.addLayout(row)
     row.addWidget(label(f"{secs:.0f} s · click to play", "hint"), 1)
+    r = QPushButton("Rename"); r.clicked.connect(lambda: win.watch(path, True)); row.addWidget(r)
     b = QPushButton("★ Unfavorite", objectName="c1"); b.clicked.connect(lambda: win.sql("UPDATE clips SET fav=0 WHERE path=?", (path,))); row.addWidget(b)
     return tile
 
@@ -185,3 +187,57 @@ class Tile(QFrame):
         self.box = QVBoxLayout(self); self.box.setContentsMargins(14, 14, 14, 14); self.box.setSpacing(8)
     def mouseReleaseEvent(self, e):
         if self.rect().contains(e.position().toPoint()): QTimer.singleShot(0, self.click)
+
+def safe_target(path, new):
+    """Path for a rename, refusing bad names and never overwriting."""
+    new = new.strip().removesuffix(".mp4").strip()
+    if not new or "/" in new or new.startswith(".") or len(new.encode()) > 200:
+        raise ValueError("Use a name without / that doesn't start with a dot")
+    target = os.path.join(os.path.dirname(path), new + ".mp4")
+    if target != path and os.path.exists(target):
+        raise ValueError("A clip with that name already exists")
+    return target
+
+def watch(win, path, renaming=False):
+    from PyQt6.QtMultimedia import QAudioOutput, QMediaPlayer
+    from PyQt6.QtMultimediaWidgets import QVideoWidget
+    d, box = ui.popup(win, "▶  Watch clip", "Space: play or pause · F11: full screen · Esc: close")
+    video = QVideoWidget(); video.setMinimumSize(640, 360); box.addWidget(video, 1)
+    player, sound = QMediaPlayer(d), QAudioOutput(d); player.setVideoOutput(video); player.setAudioOutput(sound)
+    def button(text, fn):
+        b = QPushButton(text); b.setAutoDefault(False); b.clicked.connect(lambda: fn()); return b
+    def toggle():
+        player.pause() if player.playbackState() == QMediaPlayer.PlaybackState.PlayingState else player.play()
+    def slider(most, value):
+        s = QSlider(Qt.Orientation.Horizontal, maximum=most, value=value); s.setProperty("quiet", True); return s
+    seek, clock, loud = slider(0, 0), QLabel("0:00"), slider(100, int(win.get("watch_volume", 100))); loud.setMaximumWidth(120)
+    row = QHBoxLayout(); box.addLayout(row)
+    play = button("⏯", toggle); row.addWidget(play); row.addWidget(seek, 1); row.addWidget(clock); row.addWidget(QLabel("🔊")); row.addWidget(loud)
+    def full(): d.setWindowState(d.windowState() ^ Qt.WindowState.WindowFullScreen)
+    row.addWidget(button("⛶", full))
+    player.durationChanged.connect(seek.setMaximum)
+    def moved(ms):
+        seek.blockSignals(True); seek.setValue(ms); seek.blockSignals(False)
+        clock.setText(f"{ms//60000}:{ms//1000%60:02} / {player.duration()//60000}:{player.duration()//1000%60:02}")
+    player.positionChanged.connect(moved); seek.valueChanged.connect(player.setPosition)
+    loud.valueChanged.connect(lambda v: (sound.setVolume(v / 100), win.set("watch_volume", v))); sound.setVolume(loud.value() / 100)
+    note = label("", "hint")
+    player.errorOccurred.connect(lambda _, text: note.setText(f"Cannot play this clip: {text}"))
+    name = QLineEdit(os.path.basename(path).removesuffix(".mp4")); current = [path]
+    def rename():
+        try:
+            target = safe_target(current[0], name.text())
+            player.stop(); player.setSource(QUrl())
+            win.rename_clip(current[0], target); current[0] = target; note.setText("Renamed ✓")
+        except (OSError, ValueError) as e:
+            note.setText(f"Not renamed: {e}")
+        player.setSource(QUrl.fromLocalFile(current[0])); player.play()
+    last = QHBoxLayout(); box.addLayout(last); last.addWidget(name, 1)
+    last.addWidget(button("Rename", rename)); last.addWidget(button("Close", d.accept)); box.addWidget(note)
+    name.returnPressed.connect(rename)
+    for key, fn in (("Space", toggle), ("F11", full)): QShortcut(QKeySequence(key), d, fn)
+    d.finished.connect(lambda: (player.stop(), player.setSource(QUrl()), d.deleteLater()))
+    d.resize(int(win.width() * .8), int(win.height() * .85))
+    player.setSource(QUrl.fromLocalFile(path)); player.play()
+    (name if renaming else play).setFocus(); d.open()
+    return d, name, rename, player

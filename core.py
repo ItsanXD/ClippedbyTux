@@ -43,10 +43,21 @@ def audible(raw, track, seconds):
     found = re.search(r"max_volume: (-?[\d.]+) dB", r.stderr)
     return bool(found) and float(found[1]) > -70
 
+def next_name(folder):
+    """Clip_by_Tux_1, Clip_by_Tux_2, ... Numbers are not reused and files are never overwritten."""
+    counter = DATA / "counter"
+    used = [int(m[1]) for p in Path(folder).glob("Clip_by_Tux_*.mp4") if (m := re.fullmatch(r"Clip_by_Tux_(\d+)\.mp4", p.name))]
+    if counter.exists():
+        used.append(int(counter.read_text() or 0))
+    n = max(used, default=0) + 1
+    DATA.mkdir(parents=True, exist_ok=True)
+    counter.write_text(str(n))
+    return Path(folder) / f"Clip_by_Tux_{n}.mp4"
+
 def mix(raw, seconds, folder, volumes):
     """Tracks: 0 voice chat, 1 everything else, 2 mic, 3 whole desktop (fallback)."""
     Path(folder).mkdir(parents=True, exist_ok=True)
-    out = Path(folder) / f"Clip_{time.strftime('%Y-%m-%d_%H-%M-%S')}_{time.time_ns()%1000000}.mp4"
+    out = next_name(folder)
     heard = [audible(raw, i, seconds) for i in range(4)]
     use, note = list(enumerate(volumes)), []
     if not heard[0] and not heard[1] and heard[3]:  # per-app capture gave nothing

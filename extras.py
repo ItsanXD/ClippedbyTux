@@ -11,7 +11,7 @@ SOUNDS = {"click":    ([(520, .045)],                 7000, .003),
           "star":     ([(784, .06), (1047, .12)],     5500, .005),
           "done":     ([(660, .09), (880, .2)],       8000, .008)}
 
-def play(kind):
+def play(kind, volume=100):
     """Short soft tones, generated on first use."""
     path = core.DATA / f"sound2_{kind}.wav"
     if not path.exists():
@@ -21,7 +21,7 @@ def play(kind):
             for hz, sec in notes:
                 n, a = int(44100 * sec), 44100 * attack
                 w.writeframes(b"".join(struct.pack("<h", int(loud * min(1, i/a) * (1 - i/n)**2 * math.sin(6.283*hz*i/44100))) for i in range(n)))
-    subprocess.Popen(["paplay", "--client-name=ClippedbyTux", str(path)])
+    subprocess.Popen(["paplay", "--client-name=ClippedbyTux", f"--volume={volume * 65536 // 100}", str(path)])
 
 def train(parent, name, folder, mic, count):
     """Record sample phrases and return how the recognizer heard them."""

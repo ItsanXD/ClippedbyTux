@@ -14,6 +14,7 @@ favorites and folders. Voice recognition runs offline on your PC.
 - Separate volumes for voice chat (Discord), game/desktop audio and microphone
 - Voice activation with your own name, plus voice samples to help it hear you
 - Global shortcut, set inside the app (default `Ctrl+Alt+C`)
+- Built-in player with rename, and adjustable app sound volume
 - List, grid and compact layouts, favorites, and folders with custom icons
 - Profile with avatar and a croppable banner image
 - First-run visual tour and tray icon
@@ -74,7 +75,7 @@ If you joined the `input` group only for this: `sudo gpasswd -d $USER input`.
 
 ## Limitations
 
-No built-in video player, search, rename or separate music volume yet. Only Arch
+No search or separate music volume yet. Only Arch
 is supported.
 
 ## AI Disclaimer

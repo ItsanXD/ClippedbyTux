@@ -2,7 +2,7 @@
 # Arch Linux. Run once: bash install.sh
 set -e
 cd "$(dirname "$0")"
-sudo pacman -S --needed base-devel gpu-screen-recorder python-pyqt6 python-jeepney ffmpeg libpulse pipewire-pulse glib2 qt6-svg qt6-wayland unzip curl
+sudo pacman -S --needed base-devel gpu-screen-recorder python-pyqt6 python-jeepney ffmpeg libpulse pipewire-pulse glib2 qt6-svg qt6-wayland qt6-multimedia qt6-multimedia-ffmpeg unzip curl
 D="$HOME/.local/share/clippedbytux"; mkdir -p "$D"
 python -m venv --system-site-packages "$D/venv"
 "$D/venv/bin/pip" install vosk pynput

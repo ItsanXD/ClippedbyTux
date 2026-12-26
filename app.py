@@ -37,18 +37,18 @@ def button(text, fn, name=""):
 
 class Card(QFrame):
     def __init__(self, win, path, secs, fav, folder=None):
-        super().__init__(); self.setObjectName("card"); self.path = path
+        super().__init__(); self.setObjectName("card"); self.path, self.win = path, win
         grid = get("layout", "List") == "Grid"
         box = QVBoxLayout(self) if grid else QHBoxLayout(self)
         thumb = core.DATA / (os.path.basename(path) + ".jpg")
         if get("layout", "List") != "Compact":
             pic = QLabel(); pic.setPixmap(QPixmap(str(thumb)).scaledToWidth(180)); box.addWidget(pic)
-        box.addWidget(QLabel(f"{os.path.basename(path)}\n{secs:.0f} s · {os.path.getsize(path)/1e6:.1f} MB"), 1)
+        box.addWidget(QLabel(f"{os.path.basename(path).removesuffix('.mp4')}\n{secs:.0f} s · {os.path.getsize(path)/1e6:.1f} MB"), 1)
         self.fav = fav
         self.star = button("★" if fav else "☆", lambda: win.sql("UPDATE clips SET fav=? WHERE path=?", (not fav, path)))
         self.star.setVisible(bool(fav)); box.addWidget(self.star)
-        box.addWidget(button("Play", self.play)); box.addWidget(button("Remove", lambda: win.sql("DELETE FROM folder_clips WHERE folder=? AND path=?", (folder, path))) if folder else button("Delete", lambda: win.delete(path)))
-    def play(self): QDesktopServices.openUrl(QUrl.fromLocalFile(self.path))
+        box.addWidget(button("▶ Watch", self.play)); box.addWidget(button("Rename", lambda: win.watch(path, True))); box.addWidget(button("Remove", lambda: win.sql("DELETE FROM folder_clips WHERE folder=? AND path=?", (folder, path))) if folder else button("Delete", lambda: win.delete(path)))
+    def play(self): self.win.watch(self.path)
     def enterEvent(self, e): self.star.show()
     def leaveEvent(self, e): self.star.setVisible(bool(self.fav))
 
@@ -91,7 +91,7 @@ class Clicks(QObject):
         kind = e.type()
         hit = (isinstance(o, (QAbstractButton, QSlider)) and kind == QEvent.Type.MouseButtonRelease) or \
               (isinstance(o, QComboBox) and kind == QEvent.Type.MouseButtonPress)
-        if hit and get("sounds", True): extras.play(sound_for(o))
+        if hit and get("sounds", True) and not o.property("quiet"): extras.play(sound_for(o), get("sfx", 100))
         return False
 
 class Window(QMainWindow):
@@ -173,6 +173,9 @@ class Window(QMainWindow):
             h = QHBoxLayout(); h.addWidget(s); h.addWidget(n); f.addRow(label, h); self.vol.append(s)
         f.addRow("Voice chat app", combo("app", ["WEBRTC VoiceEngine", "Discord", "vesktop"], "WEBRTC VoiceEngine", self.record, True))
         snd = QCheckBox("Play click and clip sounds"); snd.setChecked(get("sounds", True)); snd.toggled.connect(lambda v: cfg.setValue("sounds", v)); f.addRow("", snd)
+        level = QSlider(Qt.Orientation.Horizontal, maximum=100, value=get("sfx", 100)); percent = QLabel(f"{level.value()}%")
+        level.valueChanged.connect(lambda v: (cfg.setValue("sfx", v), percent.setText(f"{v}%")))
+        h = QHBoxLayout(); h.addWidget(level); h.addWidget(percent); f.addRow("App sound volume", h)
         f = card("🎨  Appearance", "Make it yours.")
         f.addRow("Clip layout", combo("layout", ["List", "Grid", "Compact"], "List", self.refresh))
         for key, default, label in (("c1", "#00ff66", "Outline color"), ("c2", "#00a843", "Gradient color")):
@@ -235,6 +238,16 @@ class Window(QMainWindow):
         self.lists[i].setWidget(page)
     def clips(self):
         return [r for r in self.sql("SELECT path,secs,fav FROM clips ORDER BY rowid DESC", refresh=False) if os.path.exists(r[0])]
+    def set(self, key, value): cfg.setValue(key, value)
+    def watch(self, path, renaming=False):
+        try: pages.watch(self, path, renaming)
+        except ImportError: self.say("The player needs qt6-multimedia. Run install.sh again.")
+    def rename_clip(self, old, new):
+        if old == new: return
+        os.rename(old, new)
+        if self.thumb_path(old).exists(): os.replace(self.thumb_path(old), self.thumb_path(new))
+        for table in ("clips", "folder_clips"): self.sql(f"UPDATE {table} SET path=? WHERE path=?", (new, old), refresh=False)
+        self.refresh()
     def card(self, *row): return Card(self, *row)
     def thumb_path(self, path): return core.DATA / (os.path.basename(path) + ".jpg")
     def get(self, key, default): return get(key, default)
@@ -301,7 +314,7 @@ class Window(QMainWindow):
                 self.sql("INSERT INTO clips(path,secs) VALUES(?,?)", (path, secs), refresh=False)
                 text = f"Clip saved: {secs:.0f} s" + (" (partial)" if secs < args[0] - 1 else "") + (f". Note: {note}" if note else "")
             except Exception as e: text = f"Clip failed: {e}"
-            if text.startswith("Clip saved") and get("sounds", True): extras.play("done")
+            if text.startswith("Clip saved") and get("sounds", True): extras.play("done", get("sfx", 100))
             self.busy = False; self.msg.emit(text)
         threading.Thread(target=work).start()
     def header(self):
