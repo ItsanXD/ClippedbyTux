@@ -4,7 +4,7 @@
 
 A Linux game clipping app for Arch Linux and derivatives, written in Python with
 Qt. It keeps the last minute of your screen and sound in memory, and saves it
-when you say **"Capri, clip that"**, press a shortcut or click **Clip now**. It
+when you say **"Tux, clip that"**, press a shortcut or click **Clip now**. It
 is **not** an auto-clipper: nothing is saved unless you ask.
 
 It has a **dark, customisable design** with your own outline colors, profile,

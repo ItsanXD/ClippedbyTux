@@ -91,6 +91,8 @@ def listen(name, heard, failed, mic="", extra=()):
     from vosk import Model, KaldiRecognizer, SetLogLevel
     SetLogLevel(-1)
     model = Model(str(DATA / "model"))
+    if name.lower().strip() == "tux" and model.vosk_model_find_word("tux") < 0:
+        name = "tucks"  # sounds the same, for a voice model without "tux"
     unknown = [w for w in name.lower().split() if model.vosk_model_find_word(w) < 0]
     if not name.strip() or unknown:
         raise ValueError(f"the voice model doesn't know: {' '.join(unknown)}. Pick a dictionary word or name")

@@ -164,7 +164,7 @@ class Window(QMainWindow):
         self.mic.setCurrentIndex(max(0, self.mic.findData(get("mic", ""))))
         self.mic.currentIndexChanged.connect(lambda: (cfg.setValue("mic", self.mic.currentData()), self.record(), self.voice()))
         f.addRow("Microphone", self.mic)
-        self.name = QLineEdit(get("name", "Capri")); f.addRow("Voice name", self.name)
+        self.name = QLineEdit(get("name", "Tux")); f.addRow("Voice name", self.name)
         f.addRow("", button("Apply name and test", self.rename))
         f.addRow("Voice training", button("Record 5 samples", lambda: self.train(5)))
         f = card("🎚  Audio mix", "Volume of each source in your saved clips.")
@@ -236,7 +236,7 @@ class Window(QMainWindow):
         else:
             for n, r in enumerate(rows): g.addWidget(Card(self, *r), n // cols, n % cols)
         if not rows and i == 1: g.addWidget(QLabel("No Favorites yet!", alignment=Qt.AlignmentFlag.AlignCenter, objectName="title", minimumHeight=300))
-        elif not rows: g.addWidget(QLabel(f'No clips yet.\n\nSay "{get("name", "Capri")}, clip that", press {get("key", "Ctrl+Alt+C")} or use Clip now.', alignment=Qt.AlignmentFlag.AlignCenter, objectName="card", minimumHeight=200))
+        elif not rows: g.addWidget(QLabel(f'No clips yet.\n\nSay "{get("name", "Tux")}, clip that", press {get("key", "Ctrl+Alt+C")} or use Clip now.', alignment=Qt.AlignmentFlag.AlignCenter, objectName="card", minimumHeight=200))
         self.lists[i].setWidget(page)
     def clips(self):
         return [r for r in self.sql("SELECT path,secs,fav FROM clips ORDER BY rowid DESC", refresh=False) if os.path.exists(r[0])]
