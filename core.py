@@ -1,0 +1,69 @@
+import json, os, queue, signal, subprocess, threading, time
+from pathlib import Path
+DATA = Path.home() / ".local/share/clippedbytux"
+
+class Recorder:
+    """60 s replay buffer. Tracks: voice chat, everything else, mic."""
+    def __init__(self, app):
+        self.raw = DATA / "raw"; self.raw.mkdir(parents=True, exist_ok=True)
+        target = "portal" if os.environ.get("WAYLAND_DISPLAY") else "screen"
+        self.saved = queue.Queue()
+        self.p = subprocess.Popen(["gpu-screen-recorder", "-w", target, "-restore-portal-session", "yes",
+            "-f", "60", "-keyint", "1", "-r", "62", "-c", "mp4", "-a", f"app:{app}",
+            "-a", f"app-inverse:{app}", "-a", "default_input", "-o", str(self.raw)],
+            stdout=subprocess.PIPE, text=True)
+        threading.Thread(target=lambda: [self.saved.put(l.strip()) for l in self.p.stdout], daemon=True).start()
+
+    def alive(self):
+        return self.p.poll() is None
+
+    def clip(self, seconds, folder, volumes):
+        if not self.alive():
+            raise OSError("screen recorder is not running (check screen capture permission)")
+        self.p.send_signal(signal.SIGUSR1)
+        try:
+            raw = self.saved.get(timeout=20)
+        except queue.Empty:
+            raise OSError("the recorder did not save a replay")
+        try:
+            return mix(raw, seconds, folder, volumes)
+        finally:
+            Path(raw).unlink(missing_ok=True)
+
+    def stop(self):
+        if self.alive():
+            self.p.send_signal(signal.SIGINT)
+
+def mix(raw, seconds, folder, volumes):
+    Path(folder).mkdir(parents=True, exist_ok=True)
+    out = Path(folder) / f"Clip_{time.strftime('%Y-%m-%d_%H-%M-%S')}_{time.time_ns()%1000000}.mp4"
+    f = "".join(f"[0:a:{i}]volume={v/100}[a{i}];" for i, v in enumerate(volumes))
+    f += "[a0][a1][a2]amix=inputs=3:normalize=0,alimiter=limit=0.97:level=disabled[a]"
+    r = subprocess.run(["ffmpeg", "-v", "error", "-sseof", f"-{seconds}", "-i", raw, "-filter_complex", f,
+        "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", str(out)], capture_output=True, text=True)
+    if r.returncode:
+        out.unlink(missing_ok=True)
+        raise OSError(r.stderr[-200:])
+    info = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(out)])
+    return str(out), float(info)
+
+def listen(name, heard, failed):
+    """Offline 'NAME clip that' detector. Returns a stop function."""
+    from vosk import Model, KaldiRecognizer, SetLogLevel
+    SetLogLevel(-1)
+    model = Model(str(DATA / "model"))
+    unknown = [w for w in name.lower().split() if model.find_word(w) < 0]
+    if not name.strip() or unknown:
+        raise ValueError(f"the voice model doesn't know: {' '.join(unknown)}. Pick a dictionary word or name")
+    phrase = f"{name.lower().strip()} clip that"
+    rec = KaldiRecognizer(model, 16000, json.dumps([phrase, "[unk]"]))
+    p = subprocess.Popen(["parec", "--raw", "--format=s16le", "--rate=16000", "--channels=1",
+                          "--latency-msec=100"], stdout=subprocess.PIPE)
+    def work():
+        while data := p.stdout.read(8000):
+            if rec.AcceptWaveform(data) and json.loads(rec.Result())["text"] == phrase:
+                heard()
+        if p.wait() > 0:
+            failed("Microphone unavailable: voice activation stopped")
+    threading.Thread(target=work, daemon=True).start()
+    return p.terminate
