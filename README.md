@@ -1,2 +1,78 @@
 # ClippedbyTux
-Screen clipping for Arch Linux. Install once: `bash install.sh`. Untested on real capture hardware.
+
+A Linux game clipping app for Arch Linux and derivatives, written in Python with
+Qt. It keeps the last minute of your screen and sound in memory, and saves it
+when you say **"Capri, clip that"**, press a shortcut or click **Clip now**. It
+is **not** an auto-clipper: nothing is saved unless you ask.
+
+It has a **dark, customisable design** with your own outline colors, profile,
+favorites and folders. Voice recognition runs offline on your PC.
+
+## Features
+
+- Clips of 15, 30, 45 or 60 seconds, saved as MP4
+- Separate volumes for voice chat (Discord), game/desktop audio and microphone
+- Voice activation with your own name, plus voice samples to help it hear you
+- Global shortcut, set inside the app (default `Ctrl+Alt+C`)
+- List, grid and compact layouts, favorites, and folders with custom icons
+- Profile with avatar and a croppable banner image
+- First-run visual tour and tray icon
+
+## How it works
+
+[gpu-screen-recorder](https://git.dec05eba.com/gpu-screen-recorder) holds a
+replay buffer with three audio tracks. When you clip, ffmpeg trims it to your
+chosen length and mixes the tracks at your volumes. [Vosk](https://alphacephei.com/vosk/)
+listens for your phrase. Voice samples do not retrain the model: they add the
+wording it heard from you as an accepted phrase.
+
+## Install
+
+```sh
+git clone https://github.com/ItsanXD/ClippedbyTux.git
+cd ClippedbyTux
+bash install.sh
+```
+
+The installer adds the packages, downloads the English voice model and creates an
+app menu entry. It needs PipeWire with `pipewire-pulse`.
+
+### Shortcuts on Wayland
+
+The installer can add you to the `input` group so the shortcut works on any
+compositor. **This lets any program you run read your keystrokes, including
+passwords.** If you say no, the app uses your desktop's own shortcut support,
+which not every desktop has.
+
+## Usage
+
+Open **ClippedbyTux** from your app menu. Closing the window keeps it recording
+in the tray. Change everything under **Settings**.
+
+## Files
+
+| What | Where |
+| --- | --- |
+| Clips and voice samples | `~/Videos/Clips` (changeable) |
+| Settings | `~/.config/ClippedbyTux/ClippedbyTux.conf` |
+| Library, voice model, recorder log | `~/.local/share/clippedbytux` |
+
+## Troubleshooting
+
+- **No clips:** read the message at the top of the app and `recorder.log`.
+- **Voice chat slider does nothing:** pick another *Voice chat app* in Settings.
+- **Name not recognised:** the model only knows dictionary words and common names.
+
+## Uninstall
+
+```sh
+sudo rm -r /usr/lib/clippedbytux /usr/bin/clippedbytux /usr/share/applications/clippedbytux.desktop
+rm -r ~/.local/share/clippedbytux
+```
+
+If you joined the `input` group only for this: `sudo gpasswd -d $USER input`.
+
+## Limitations
+
+No built-in video player, search, rename or separate music volume yet. Only Arch
+is supported.

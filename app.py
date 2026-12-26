@@ -204,7 +204,7 @@ class Window(QMainWindow):
         if i == 2: return self.stack.widget(2).setWidget(pages.folders_page(self))
         if i == 3:
             page = QWidget(); box = QHBoxLayout(page); card = pages.profile_card(get, False, len(self.clips()), self.profile)
-            card.setMaximumWidth(720); box.addWidget(card, 1, Qt.AlignmentFlag.AlignTop); return self.stack.widget(3).setWidget(page)
+            box.setContentsMargins(0, 0, 0, 0); box.addWidget(card, 1); return self.stack.widget(3).setWidget(page)
         if i > 3: return
         self.hero.setVisible(i == 0 or any(r[2] for r in self.clips()))
         all_ = [r for r in self.sql("SELECT path,fav FROM clips", refresh=False) if os.path.exists(r[0])]
@@ -299,18 +299,22 @@ class Window(QMainWindow):
             if p:
                 img = QImage(p); s = min(img.width(), img.height()); pic[0] = str(core.DATA / "avatar.png")
                 img.copy((img.width()-s)//2, (img.height()-s)//2, s, s).scaled(256, 256).save(pic[0]); draw()
-        box.addWidget(button("Change picture", choose)); tint = [get("banner", get("c2", "#00a843"))]
+        box.addWidget(button("Change picture", choose)); tint = [get("banner", get("c2", "#00a843"))]; art = [get("banner_img", "")]
         def banner():
             c = QColorDialog.getColor(QColor(tint[0]), d)
-            if c.isValid(): tint[0] = c.name()
-        box.addWidget(button("Banner color…", banner))
+            if c.isValid(): tint[0] = c.name(); art[0] = ""
+        def picture():
+            p = QFileDialog.getOpenFileName(d, "Banner image", "", "Images (*.png *.jpg *.jpeg *.webp *.gif *.bmp)")[0]
+            out = str(core.DATA / f"banner_{time.time_ns()}.png")
+            if p and pages.crop_banner(d, p, out): art[0] = out
+        box.addWidget(button("Banner image…", picture)); box.addWidget(button("Banner color (removes image)…", banner))
         for label, w, hint in (("Username", user, "tux_clipper"), ("Display name", disp, "Tux"), ("Biography", bio, "Tell people about yourself")):
             box.addWidget(QLabel(label)); w.setPlaceholderText(hint); box.addWidget(w)
         disp.textChanged.connect(draw); draw()
         box.addWidget(button("Save profile", lambda: d.accept() if user.text() and disp.text() else None, "big"))
         box.addWidget(button("Cancel", d.reject))
         if d.exec():
-            for k, v in (("user", user.text()), ("display", disp.text()), ("bio", bio.toPlainText()[:160]), ("pic", pic[0]), ("banner", tint[0])): cfg.setValue(k, v)
+            for k, v in (("user", user.text()), ("display", disp.text()), ("bio", bio.toPlainText()[:160]), ("pic", pic[0]), ("banner", tint[0]), ("banner_img", art[0])): cfg.setValue(k, v)
             self.header(); self.refresh()
     def tour(self):
         n, s = self.nav, self.stack

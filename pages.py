@@ -11,17 +11,22 @@ def label(text, name=""):
 class Banner(QWidget):
     def __init__(self, get, h, size):
         super().__init__(); self.get, self.h, self.size_ = get, h, size; self.setFixedHeight(h + size // 2 + 8)
+    def resizeEvent(self, e):  # banner keeps the 5:1 shape the cropper shows
+        self.h = self.width() // 5; self.setFixedHeight(self.h + self.size_ // 2 + 8)
     def paintEvent(self, e):
         p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
         path = QPainterPath(); path.addRoundedRect(QRectF(0, 0, self.width(), self.h + 20), 14, 14)
-        p.setClipRect(0, 0, self.width(), self.h); p.fillPath(path, QColor(self.get("banner", self.get("c2", "#00a843")))); p.setClipping(False)
+        p.setClipRect(0, 0, self.width(), self.h); p.fillPath(path, QColor(self.get("banner", self.get("c2", "#00a843")))); pix = QPixmap(self.get("banner_img", ""))
+        if not pix.isNull():
+            p.setClipRect(0, 0, self.width(), self.h); p.setClipPath(path, Qt.ClipOperation.IntersectClip)
+            p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform); p.drawPixmap(QRect(0, 0, self.width(), self.h), pix); p.setClipping(False)
         s, x, y = self.size_, 18, self.h - self.size_ // 2
         p.setPen(Qt.PenStyle.NoPen); p.setBrush(QColor("#111114")); p.drawEllipse(x - 6, y - 6, s + 12, s + 12)
         p.drawPixmap(x, y, ui.avatar(self.get("pic", ""), (self.get("display", "") or "?")[0], self.get("c1", "#00ff66"), s))
 
 def profile_card(get, small, count, edit):
     card = QFrame(objectName="profile"); box = QVBoxLayout(card); box.setContentsMargins(1, 1, 1, 16); box.setSpacing(0)
-    box.addWidget(Banner(get, 90 if small else 150, 76 if small else 120))
+    box.addWidget(Banner(get, 90 if small else 150, 76 if small else 130))
     body = QVBoxLayout(); body.setContentsMargins(18, 6, 18, 0); body.setSpacing(8); box.addLayout(body)
     body.addWidget(label(get("display", "") or "No name yet", "title"))
     body.addWidget(label(get("user", ""), "hint"))
@@ -32,7 +37,38 @@ def profile_card(get, small, count, edit):
         section("Member Since", get("since", ""))
         section("Clips saved", str(count))
     b = QPushButton("✎  Edit Profile", objectName="edit"); b.setCursor(Qt.CursorShape.PointingHandCursor); b.clicked.connect(lambda: edit()); body.addWidget(b)
+    if not small: box.addStretch()
     return card
+
+class Cropper(QWidget):
+    """Drag to move, slider or wheel to zoom. The frame is exactly what gets saved."""
+    def __init__(self, img, zoom):
+        super().__init__(); self.img, self.zoom, self.slider = img, 1.0, zoom; self.setFixedSize(640, 128)
+        self.x, self.y, self.last = img.width() / 2, img.height() / 2, None; self.setCursor(Qt.CursorShape.OpenHandCursor)
+        zoom.valueChanged.connect(lambda v: (setattr(self, "zoom", v / 100), self.update()))
+    def source(self):
+        scale = max(640 / self.img.width(), 128 / self.img.height()) * self.zoom
+        w, h = 640 / scale, 128 / scale
+        self.x = min(max(self.x, w / 2), self.img.width() - w / 2); self.y = min(max(self.y, h / 2), self.img.height() - h / 2)
+        return QRectF(self.x - w / 2, self.y - h / 2, w, h)
+    def paintEvent(self, e):
+        p = QPainter(self); p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform); p.drawImage(QRectF(self.rect()), self.img, self.source())
+    def mousePressEvent(self, e): self.last = e.position()
+    def mouseMoveEvent(self, e):
+        if self.last is None: return
+        k = self.source().width() / 640; d = e.position() - self.last; self.last = e.position()
+        self.x -= d.x() * k; self.y -= d.y() * k; self.update()
+    def mouseReleaseEvent(self, e): self.last = None
+    def wheelEvent(self, e): self.slider.setValue(self.slider.value() + e.angleDelta().y() // 12)
+
+def crop_banner(parent, path, out):
+    reader = QImageReader(path); reader.setAutoTransform(True); img = reader.read()
+    if img.isNull(): return False
+    d, box = ui.popup(parent, "Crop banner", "Drag the picture to position it. Use the slider or scroll to zoom.")
+    zoom = QSlider(Qt.Orientation.Horizontal, minimum=100, maximum=500); crop = Cropper(img, zoom)
+    box.addWidget(crop); box.addWidget(zoom)
+    box.addWidget(QPushButton("Use this crop", objectName="big", clicked=d.accept)); box.addWidget(QPushButton("Cancel", clicked=d.reject))
+    return bool(d.exec()) and img.copy(crop.source().toRect()).scaled(1600, 320, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation).save(out)
 
 def new_folder(parent):
     """Returns (name, icon) or None. Icon is an emoji or an image path."""
