@@ -10,7 +10,7 @@ class Recorder:
         self.saved = queue.Queue()
         self.p = subprocess.Popen(["gpu-screen-recorder", "-w", target, "-restore-portal-session", "yes",
             "-f", "60", "-keyint", "1", "-r", "62", "-c", "mp4", "-a", f"app:{app}",
-            "-a", f"app-inverse:{app}|app-inverse:ClippedbyTux", "-a", f"device:{mic}" if mic else "default_input", "-a", "default_output", "-o", str(self.raw)],
+            "-a", f"app-inverse:{app}", "-a", f"device:{mic}" if mic else "default_input", "-a", "default_output", "-o", str(self.raw)],
             stdout=subprocess.PIPE, stderr=open(DATA / "recorder.log", "w"), text=True)
         threading.Thread(target=lambda: [self.saved.put(l.strip()) for l in self.p.stdout], daemon=True).start()
 
