@@ -78,9 +78,20 @@ class Tour(QWidget):
         p = QPainter(self); shade = QPainterPath(); shade.addRect(QRectF(self.rect())); shade.addRect(QRectF(self.hole))
         p.fillPath(shade, QColor(0, 0, 0, 200)); p.setPen(QPen(QColor(get("c1", "#00ff66")), 3)); p.drawRect(self.hole)
 
+def sound_for(o):
+    text = o.text() if isinstance(o, QAbstractButton) else ""
+    if o.objectName() == "nav": return "settings" if "Settings" in text else "nav"
+    if "★" in text or "☆" in text: return "star"
+    w = o.window()
+    if isinstance(w, Window) and w.stack.widget(4).isAncestorOf(o): return "settings"
+    return "click"
+
 class Clicks(QObject):
     def eventFilter(self, o, e):
-        if isinstance(o, QAbstractButton) and e.type() == QEvent.Type.MouseButtonRelease and get("sounds", True): extras.play("click")
+        kind = e.type()
+        hit = (isinstance(o, (QAbstractButton, QSlider)) and kind == QEvent.Type.MouseButtonRelease) or \
+              (isinstance(o, QComboBox) and kind == QEvent.Type.MouseButtonPress)
+        if hit and get("sounds", True): extras.play(sound_for(o))
         return False
 
 class Window(QMainWindow):
@@ -126,7 +137,7 @@ class Window(QMainWindow):
         self.tray.setIcon(QApplication.windowIcon()); menu = QMenu(self)
         menu.addAction("Open", self.showNormal); menu.addAction("Save clip", self.clip); menu.addAction("Quit", QApplication.quit)
         self.tray.setContextMenu(menu); self.tray.show()
-        self.me.installEventFilter(self); self.header(); self.show_page(0)
+        QShortcut(QKeySequence("F11"), self, lambda: self.setWindowState(self.windowState() ^ Qt.WindowState.WindowFullScreen)); self.me.installEventFilter(self); self.header(); self.show_page(0)
 
     def settings(self):
         page = QWidget(); col = QVBoxLayout(page); col.setSpacing(18); col.setContentsMargins(6, 6, 18, 18)
@@ -216,7 +227,7 @@ class Window(QMainWindow):
         if i == 1 and rows:
             cols = max(1, self.stack.width() // 360)
             g.addWidget(pages.Header("★", "Favorites", f"Your best moments · {len(rows)} saved", get), 0, 0, 1, cols)
-            for n, r in enumerate(rows): g.addWidget(pages.favorite(self, r[0], r[1]), 1 + n // cols, n % cols)
+            for n, r in enumerate(rows): tile = pages.favorite(self, r[0], r[1]); tile.setMaximumWidth(520); g.addWidget(tile, 1 + n // cols, n % cols, Qt.AlignmentFlag.AlignLeft)
         else:
             for n, r in enumerate(rows): g.addWidget(Card(self, *r), n // cols, n % cols)
         if not rows and i == 1: g.addWidget(QLabel("No Favorites yet!", alignment=Qt.AlignmentFlag.AlignCenter, objectName="title", minimumHeight=300))

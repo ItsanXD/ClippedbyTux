@@ -47,7 +47,7 @@ which not every desktop has.
 ## Usage
 
 Open **ClippedbyTux** from your app menu. Closing the window keeps it recording
-in the tray. Change everything under **Settings**.
+in the tray. Press `F11` for full screen. Change everything under **Settings**.
 
 ## Files
 
@@ -76,3 +76,8 @@ If you joined the `input` group only for this: `sudo gpasswd -d $USER input`.
 
 No built-in video player, search, rename or separate music volume yet. Only Arch
 is supported.
+
+## AI Disclaimer
+
+ClippedbyTux was made with AI assistance. Its code and this README were largely
+written with Claude, an AI model by Anthropic.

@@ -4,16 +4,23 @@ import ui
 from PyQt6.QtWidgets import QApplication, QDialog, QLabel, QPushButton, QVBoxLayout
 import core
 
+#          (note Hz, seconds) ...           loudness, fade-in seconds
+SOUNDS = {"click":    ([(520, .045)],                 7000, .003),
+          "nav":      ([(330, .045), (440, .07)],     7000, .004),
+          "settings": ([(392, .12), (523, .22)],      4500, .03),
+          "star":     ([(784, .06), (1047, .12)],     5500, .005),
+          "done":     ([(660, .09), (880, .2)],       8000, .008)}
+
 def play(kind):
-    """Short tones, played as 'ClippedbyTux' so the recorder can exclude them."""
-    path = core.DATA / f"{kind}.wav"
+    """Short soft tones, generated on first use."""
+    path = core.DATA / f"sound2_{kind}.wav"
     if not path.exists():
-        notes = [(1400, .03)] if kind == "click" else [(880, .09), (1320, .16)]
+        notes, loud, attack = SOUNDS[kind]
         with wave.open(str(path), "wb") as w:
             w.setparams((1, 2, 44100, 0, "NONE", ""))
             for hz, sec in notes:
-                n = int(44100 * sec)
-                w.writeframes(b"".join(struct.pack("<h", int(9000 * (1 - i/n) * math.sin(6.283*hz*i/44100))) for i in range(n)))
+                n, a = int(44100 * sec), 44100 * attack
+                w.writeframes(b"".join(struct.pack("<h", int(loud * min(1, i/a) * (1 - i/n)**2 * math.sin(6.283*hz*i/44100))) for i in range(n)))
     subprocess.Popen(["paplay", "--client-name=ClippedbyTux", str(path)])
 
 def train(parent, name, folder, mic, count):
