@@ -72,6 +72,9 @@ def transcribe(data):
     rec.AcceptWaveform(data)
     return json.loads(rec.FinalResult())["text"]
 
+def matches(said, phrases):
+    return any(f" {p} " in f" {said} " for p in phrases)
+
 def listen(name, heard, failed, mic="", extra=()):
     """Offline 'NAME clip that' detector. Returns a stop function."""
     from vosk import Model, KaldiRecognizer, SetLogLevel
@@ -85,9 +88,12 @@ def listen(name, heard, failed, mic="", extra=()):
     p = subprocess.Popen(["parec", "--raw", "--format=s16le", "--rate=16000", "--channels=1",
                           "--latency-msec=100", *([f"--device={mic}"] if mic else [])], stdout=subprocess.PIPE)
     def work():
-        while data := p.stdout.read(8000):
-            if rec.AcceptWaveform(data) and json.loads(rec.Result())["text"] in {phrase, *extra}:
-                heard()
+        last = 0.0
+        while data := p.stdout.read(4000):
+            done = rec.AcceptWaveform(data)
+            said = json.loads(rec.Result())["text"] if done else json.loads(rec.PartialResult())["partial"]
+            if matches(said, (phrase, *extra)) and time.monotonic() - last > 4:
+                last = time.monotonic(); rec.Reset(); heard()
         if p.wait() > 0:
             failed("Microphone unavailable: voice activation stopped")
     threading.Thread(target=work, daemon=True).start()

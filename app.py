@@ -206,20 +206,27 @@ class Window(QMainWindow):
             page = QWidget(); box = QHBoxLayout(page); card = pages.profile_card(get, False, len(self.clips()), self.profile)
             box.setContentsMargins(0, 0, 0, 0); box.addWidget(card, 1); return self.stack.widget(3).setWidget(page)
         if i > 3: return
-        self.hero.setVisible(i == 0 or any(r[2] for r in self.clips()))
+        self.hero.setVisible(i == 0)
         all_ = [r for r in self.sql("SELECT path,fav FROM clips", refresh=False) if os.path.exists(r[0])]
         free = shutil.disk_usage(self.folder.text()).free / 1e9 if os.path.isdir(self.folder.text()) else 0
         for s, t in zip(self.stats, (f"Clips\n{len(all_)}", f"Favorites\n{sum(r[1] for r in all_)}", f"Free space\n{free:.0f} GB", f"Clip length\n{self.length.currentText()} s")): s.setText(t)
         page = QWidget(); g = QGridLayout(page); g.setAlignment(Qt.AlignmentFlag.AlignTop)
         rows = [r for r in self.sql("SELECT path,secs,fav FROM clips ORDER BY rowid DESC", refresh=False) if os.path.exists(r[0]) and (i == 0 or r[2])]
         cols = 3 if get("layout", "List") == "Grid" else 1
-        for n, r in enumerate(rows): g.addWidget(Card(self, *r), n // cols, n % cols)
+        if i == 1 and rows:
+            cols = max(1, self.stack.width() // 360)
+            g.addWidget(pages.Header("★", "Favorites", f"Your best moments · {len(rows)} saved", get), 0, 0, 1, cols)
+            for n, r in enumerate(rows): g.addWidget(pages.favorite(self, r[0], r[1]), 1 + n // cols, n % cols)
+        else:
+            for n, r in enumerate(rows): g.addWidget(Card(self, *r), n // cols, n % cols)
         if not rows and i == 1: g.addWidget(QLabel("No Favorites yet!", alignment=Qt.AlignmentFlag.AlignCenter, objectName="title", minimumHeight=300))
         elif not rows: g.addWidget(QLabel(f'No clips yet.\n\nSay "{get("name", "Capri")}, clip that", press {get("key", "Ctrl+Alt+C")} or use Clip now.', alignment=Qt.AlignmentFlag.AlignCenter, objectName="card", minimumHeight=200))
         self.lists[i].setWidget(page)
     def clips(self):
         return [r for r in self.sql("SELECT path,secs,fav FROM clips ORDER BY rowid DESC", refresh=False) if os.path.exists(r[0])]
     def card(self, *row): return Card(self, *row)
+    def thumb_path(self, path): return core.DATA / (os.path.basename(path) + ".jpg")
+    def get(self, key, default): return get(key, default)
     def peek(self):
         if self.pop: return
         self.pop = pages.profile_card(get, True, 0, self.profile); self.pop.setParent(self); self.pop.setFixedWidth(320); self.pop.adjustSize()

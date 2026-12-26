@@ -106,15 +106,24 @@ def folders_page(win):
     def go(fid): win.opened = fid; win.refresh()
     found = win.sql("SELECT name,icon FROM folders WHERE id=?", (win.opened,), refresh=False) if win.opened else []
     if not found:
-        top.addWidget(btn("＋  Create Folder", create, "big")); top.addStretch()
-        grid = QGridLayout(); box.addLayout(grid)
         rows = win.sql("SELECT id,name,icon,(SELECT COUNT(*) FROM folder_clips WHERE folder=id) FROM folders", refresh=False)
+        top.addWidget(btn("＋  Create Folder", create, "big")); top.addStretch()
+        box.addWidget(Header("🗀", "Folders", f"{len(rows)} folders · {sum(r[3] for r in rows)} clips sorted", win.get))
+        grid = QGridLayout(); grid.setSpacing(14); box.addLayout(grid); cols = max(1, win.stack.width() // 300)
         for n, (fid, name, icon, count) in enumerate(rows):
-            custom = "/" in icon
-            tile = btn(f"{name}\n{count} clips" if custom else f"{icon}\n{name}\n{count} clips", lambda f=fid: go(f), "tile")
-            if custom: tile.setIcon(QIcon(icon)); tile.setIconSize(QSize(48, 48))
-            grid.addWidget(tile, n // 3, n % 3)
-        if not rows: box.addWidget(label("No folders yet!", "hint"))
+            tile = Tile(lambda f=fid: go(f))
+            if "/" in icon:
+                face = QLabel(); face.setPixmap(QPixmap(icon).scaled(56, 56, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+            else:
+                face = label(icon); face.setStyleSheet("font-size:46px")
+            tile.box.addWidget(face); tile.box.addWidget(label(name, "title")); tile.box.addWidget(label(f"{count} clips", "hint"))
+            strip = QHBoxLayout(); tile.box.addLayout(strip)
+            paths = [r[0] for r in win.sql("SELECT path FROM folder_clips WHERE folder=? LIMIT 3", (fid,), refresh=False)]
+            for k in range(3): strip.addWidget(thumb(win.thumb_path(paths[k]) if k < len(paths) else "", 76, 46))
+            grid.addWidget(tile, n // cols, n % cols)
+        n = len(rows); new = Tile(create); new.setStyleSheet("#card{border:2px dashed #3a3a40}")
+        plus = label("＋\nNew folder" if rows else "No folders yet!\n＋ Create one", "title"); plus.setAlignment(Qt.AlignmentFlag.AlignCenter); plus.setMinimumSize(230, 160)
+        new.box.addWidget(plus); grid.addWidget(new, n // cols, n % cols)
         return page
     name, icon = found[0]
     def add():
@@ -132,3 +141,47 @@ def folders_page(win):
     for r in rows: box.addWidget(win.card(*r, win.opened))
     if not rows: box.addWidget(label("This folder is empty.", "hint"))
     return page
+
+def favorite(win, path, secs):
+    tile = Tile(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(path)))
+    tile.box.addWidget(thumb(win.thumb_path(path), 300, 170), 0, Qt.AlignmentFlag.AlignCenter)
+    tile.box.addWidget(label(path.rsplit("/", 1)[-1])); row = QHBoxLayout(); tile.box.addLayout(row)
+    row.addWidget(label(f"{secs:.0f} s · click to play", "hint"), 1)
+    b = QPushButton("★ Unfavorite", objectName="c1"); b.clicked.connect(lambda: win.sql("UPDATE clips SET fav=0 WHERE path=?", (path,))); row.addWidget(b)
+    return tile
+
+class Header(QFrame):
+    """Gradient title banner with drifting symbols."""
+    def __init__(self, symbol, title, sub, get):
+        super().__init__(); self.symbol, self.title, self.sub, self.get, self.t = symbol, title, sub, get, 0.0; self.setFixedHeight(140)
+        timer = QTimer(self); timer.timeout.connect(self.tick); timer.start(40)
+    def tick(self):
+        if self.isVisible() and self.window().isActiveWindow(): self.t += .04; self.update()
+    def paintEvent(self, e):
+        p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        path = QPainterPath(); path.addRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 18, 18)
+        c = QColor(self.get("c2", "#00a843")); g = QLinearGradient(0, 0, self.width(), 0); c.setAlpha(130); g.setColorAt(0, c); g.setColorAt(1, QColor("#111114"))
+        p.fillPath(path, QColor("#111114")); p.fillPath(path, g); p.setClipPath(path)
+        c = QColor(self.get("c1", "#00ff66")); f = p.font()
+        for i in range(14):
+            c.setAlpha(35 + i * 37 % 90); p.setPen(c); f.setPixelSize(16 + i * 13 % 34); p.setFont(f)
+            x = self.width() * (.35 + (i * .173 % .65)); y = (i * 47 - self.t * (8 + i % 5 * 4)) % 190 - 10
+            p.drawText(QPointF(x, y), self.symbol)
+        p.setPen(QColor("#fff")); f.setBold(True); f.setPixelSize(32); p.setFont(f); p.drawText(26, 68, f"{self.symbol}  {self.title}")
+        f.setBold(False); f.setPixelSize(15); p.setFont(f); p.drawText(28, 104, self.sub)
+
+def thumb(path, w, h):
+    out = QLabel(alignment=Qt.AlignmentFlag.AlignCenter); out.setFixedSize(w, h); pix = QPixmap(str(path))
+    if pix.isNull():
+        out.setText("▶"); out.setStyleSheet("background:#1a1a1e;border-radius:8px;color:#52525b")
+    else:
+        big = pix.scaled(w, h, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation)
+        out.setPixmap(big.copy((big.width() - w) // 2, (big.height() - h) // 2, w, h))
+    return out
+
+class Tile(QFrame):
+    def __init__(self, click):
+        super().__init__(objectName="card"); self.click = click; self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.box = QVBoxLayout(self); self.box.setContentsMargins(14, 14, 14, 14); self.box.setSpacing(8)
+    def mouseReleaseEvent(self, e):
+        if self.rect().contains(e.position().toPoint()): QTimer.singleShot(0, self.click)
