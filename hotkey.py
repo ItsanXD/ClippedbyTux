@@ -17,6 +17,12 @@ def register(combo, callback, failed):
     mods, key = parse(combo)
     stop_current(); stop_current = lambda: None
     wayland = os.environ.get("XDG_SESSION_TYPE") == "wayland" or "WAYLAND_DISPLAY" in os.environ
+    if wayland:
+        import extras
+        stopper = extras.evdev_hotkey(mods, key, callback)
+        if stopper:
+            stop_current = stopper
+            return
     if wayland and "GNOME" in os.environ.get("XDG_CURRENT_DESKTOP", ""):
         return gnome(mods, key)
     if wayland:

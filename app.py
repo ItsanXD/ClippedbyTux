@@ -3,7 +3,7 @@ from PyQt6.QtCore import *
 from PyQt6.QtGui import *
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import *
-import core, hotkey
+import core, hotkey, extras, shutil
 
 cfg = None
 def get(k, d): return cfg.value(k, d, type(d))
@@ -16,6 +16,8 @@ QPushButton,QComboBox,QLineEdit,QKeySequenceEdit,QTextEdit{{background:#0d0d0d;b
 QPushButton:hover{{border:2px solid {a}}} QPushButton:pressed{{background:{b};color:#000}}
 #nav{{text-align:left;border:none;background:#000;padding:12px}} #nav:hover{{background:#111}}
 #nav:checked{{background:#171717;border-left:3px solid {a}}}
+#hero{{background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #000,stop:1 #06240f);border:2px solid {g};border-radius:16px}}
+#big{{background:{g};color:#000;font-size:18px;font-weight:bold;padding:16px 28px}} #title{{font-size:24px;font-weight:bold}} #stat{{background:#0d0d0d;border-radius:10px;padding:10px}}
 #card,#tip{{background:#0a0a0a;border:2px solid {g};border-radius:12px}}
 QSlider::groove:horizontal{{height:6px;background:#171717}} QSlider::sub-page:horizontal{{background:{g}}}
 QSlider::handle:horizontal{{background:{a};width:16px;margin:-5px 0;border-radius:8px}}"""
@@ -57,12 +59,18 @@ class Tour(QWidget):
         r = QRect(target.mapTo(self.win, QPoint()), target.size()).adjusted(-6, -6, 6, 6)
         self.anim.setStartValue(self.hole if self.hole.isValid() else r); self.anim.setEndValue(r); self.anim.start()
         self.text.setText(f"{self.i+1}/{len(self.steps)}  {text}")
+        if text.startswith("Voice training"): QTimer.singleShot(400, lambda: self.win.train(5))
         self.tip.setGeometry(self.width()-400, self.height()-210 if r.center().y() < self.height()/2 else 80, 380, 180)
     def end(self):
         cfg.setValue("toured", True); self.hide(); self.deleteLater()
     def paintEvent(self, e):
         p = QPainter(self); shade = QPainterPath(); shade.addRect(QRectF(self.rect())); shade.addRect(QRectF(self.hole))
         p.fillPath(shade, QColor(0, 0, 0, 200)); p.setPen(QPen(QColor(get("c1", "#00ff66")), 3)); p.drawRect(self.hole)
+
+class Clicks(QObject):
+    def eventFilter(self, o, e):
+        if isinstance(o, QAbstractButton) and e.type() == QEvent.Type.MouseButtonRelease and get("sounds", True): extras.play("click")
+        return False
 
 class Window(QMainWindow):
     msg = pyqtSignal(str); trig = pyqtSignal()
@@ -76,7 +84,15 @@ class Window(QMainWindow):
         main = QVBoxLayout(); row.addLayout(main, 1)
         top = QHBoxLayout(); main.addLayout(top); self.status = QLabel(); top.addWidget(self.status, 1)
         self.me = button("", lambda: self.show_page(4)); self.me.setLayoutDirection(Qt.LayoutDirection.RightToLeft); top.addWidget(self.me)
+        hero = QFrame(); hero.setObjectName("hero"); h = QVBoxLayout(hero); first = QHBoxLayout(); h.addLayout(first)
+        title = QLabel("Ready to clip"); title.setObjectName("title"); first.addWidget(title, 1)
+        first.addWidget(button("Open clips folder", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(self.folder.text()))))
+        first.addWidget(button("● Clip now", self.clip, "big"))
+        stats = QHBoxLayout(); h.addLayout(stats); self.stats = [QLabel() for _ in range(4)]
+        for s in self.stats: s.setObjectName("stat"); stats.addWidget(s)
+        self.hero = hero; main.addWidget(hero)
         self.stack = QStackedWidget(); main.addWidget(self.stack)
+        logo = QLabel("▶ ClippedbyTux"); logo.setObjectName("title"); side.addWidget(logo)
         self.nav, self.lists = [], []
         for i, name in enumerate(("▶  My Clips", "★  Favorites", "＋  Add Friend", "☺  My Friends", "●  Profile", "⚙  Settings")):
             b = button(name, lambda i=i: self.show_page(i), "nav"); b.setCheckable(True); b.setFixedWidth(170)
@@ -87,7 +103,7 @@ class Window(QMainWindow):
         for _ in range(2):
             self.stack.addWidget(QLabel("Friends need an online server, which isn't built yet.", alignment=Qt.AlignmentFlag.AlignCenter))
         self.stack.addWidget(button("Edit profile", self.profile))
-        self.settings()
+        self.settings(); os.makedirs(self.folder.text(), exist_ok=True)
         self.msg.connect(self.say); self.trig.connect(self.clip)
         self.tray = QSystemTrayIcon(QIcon(str(core.DATA.parent / "none")), self)
         self.tray.setIcon(QApplication.windowIcon()); menu = QMenu(self)
@@ -104,13 +120,22 @@ class Window(QMainWindow):
         self.keys = QKeySequenceEdit(QKeySequence(get("key", "Ctrl+Alt+C"))); f.addRow("Clip shortcut", self.keys)
         f.addRow("", button("Apply shortcut", self.bind))
         self.name = QLineEdit(get("name", "Capri")); f.addRow('Voice name ("Name, clip that")', self.name)
-        f.addRow("", button("Apply name and test (say the phrase)", self.voice))
+        f.addRow("", button("Apply name and test", self.rename))
         self.vol = []
         for key, label in (("v_voice", "Voice Chat Volume"), ("v_game", "Ingame Volume"), ("v_mic", "Microphone Volume")):
             s = QSlider(Qt.Orientation.Horizontal, maximum=100); s.setValue(get(key, 100)); n = QLabel(f"{s.value()}%")
             s.valueChanged.connect(lambda v, k=key, n=n: (cfg.setValue(k, v), n.setText(f"{v}%")))
             h = QHBoxLayout(); h.addWidget(s); h.addWidget(n); f.addRow(label, h); self.vol.append(s)
         f.addRow("Voice chat app (Discord)", combo("app", ["WEBRTC VoiceEngine", "Discord", "vesktop"], "WEBRTC VoiceEngine", self.record, True))
+        self.mic = QComboBox(); self.mic.addItem("System default", "")
+        for line in subprocess.run(["pactl", "list", "short", "sources"], capture_output=True, text=True).stdout.splitlines():
+            dev = line.split("\t")[1]
+            if not dev.endswith(".monitor"): self.mic.addItem(dev, dev)
+        self.mic.setCurrentIndex(max(0, self.mic.findData(get("mic", ""))))
+        self.mic.currentIndexChanged.connect(lambda: (cfg.setValue("mic", self.mic.currentData()), self.record(), self.voice()))
+        f.addRow("Microphone", self.mic)
+        snd = QCheckBox(); snd.setChecked(get("sounds", True)); snd.toggled.connect(lambda v: cfg.setValue("sounds", v)); f.addRow("Click and clip sounds", snd)
+        f.addRow("Voice training", button("Record 5 samples", lambda: self.train(5)))
         f.addRow("Clip layout", combo("layout", ["List", "Grid", "Compact"], "List", self.refresh))
         for key, default, label in (("c1", "#00ff66", "Outline color"), ("c2", "#00a843", "Gradient color")):
             f.addRow(label, button("Choose…", lambda k=key, d=default: self.color(k, d)))
@@ -125,7 +150,7 @@ class Window(QMainWindow):
         d = QFileDialog.getExistingDirectory(self, "Clip folder", self.folder.text())
         if d: self.folder.setText(d); cfg.setValue("folder", d)
     def show_page(self, i):
-        self.stack.setCurrentIndex(i)
+        self.stack.setCurrentIndex(i); self.hero.setVisible(i < 2)
         for n, b in enumerate(self.nav): b.setChecked(n == i)
         self.refresh()
     def sql(self, q, args=(), refresh=True):
@@ -137,11 +162,14 @@ class Window(QMainWindow):
     def refresh(self):
         i = self.stack.currentIndex()
         if i > 1: return
+        all_ = [r for r in self.sql("SELECT path,fav FROM clips", refresh=False) if os.path.exists(r[0])]
+        free = shutil.disk_usage(self.folder.text()).free / 1e9 if os.path.isdir(self.folder.text()) else 0
+        for s, t in zip(self.stats, (f"Clips\n{len(all_)}", f"Favorites\n{sum(r[1] for r in all_)}", f"Free space\n{free:.0f} GB", f"Clip length\n{self.length.currentText()} s")): s.setText(t)
         page = QWidget(); g = QGridLayout(page); g.setAlignment(Qt.AlignmentFlag.AlignTop)
         rows = [r for r in self.sql("SELECT path,secs,fav FROM clips ORDER BY rowid DESC", refresh=False) if os.path.exists(r[0]) and (i == 0 or r[2])]
         cols = 3 if get("layout", "List") == "Grid" else 1
         for n, r in enumerate(rows): g.addWidget(Card(self, *r), n // cols, n % cols)
-        if not rows: g.addWidget(QLabel("No clips here yet."))
+        if not rows: g.addWidget(QLabel(f'No clips yet.\n\nSay "{get("name", "Capri")}, clip that", press {get("key", "Ctrl+Alt+C")} or use Clip now.', alignment=Qt.AlignmentFlag.AlignCenter, objectName="card", minimumHeight=200))
         self.lists[i].setWidget(page)
     def delete(self, path):
         if QMessageBox.question(self, "Delete", "Permanently delete this clip?") == QMessageBox.StandardButton.Yes:
@@ -157,15 +185,30 @@ class Window(QMainWindow):
     def voice(self):
         if self.stop_voice: self.stop_voice(); self.stop_voice = None
         try:
-            self.stop_voice = core.listen(self.name.text(), lambda: self.msg.emit("heard"), self.msg.emit)
+            self.stop_voice = core.listen(self.name.text(), lambda: self.msg.emit("heard"), self.msg.emit, get("mic", ""), cfg.value("alias/" + self.name.text().lower(), [], list))
             cfg.setValue("name", self.name.text()); self.status.setText(f'● Listening for "{self.name.text()}, clip that"')
         except Exception as e: self.say(f"Voice activation off: {e}")
+    def rename(self):
+        self.voice()
+        if self.stop_voice: self.train(1)
+    def train(self, count):
+        if self.stop_voice: self.stop_voice(); self.stop_voice = None
+        name = self.name.text().lower().strip()
+        try:
+            texts = extras.train(self, name, self.folder.text(), get("mic", ""), count)
+            old = cfg.value("alias/" + name, [], list)
+            cfg.setValue("alias/" + name, sorted(set(old) | set(extras.aliases(name, texts))))
+        except Exception as e: self.say(f"Training failed: {e}")
+        self.voice()
     def record(self):
         if self.rec: self.rec.stop()
-        try: self.rec = core.Recorder(get("app", "WEBRTC VoiceEngine"))
+        try:
+            self.rec = core.Recorder(get("app", "WEBRTC VoiceEngine"), get("mic", ""))
+            QTimer.singleShot(4000, lambda: self.rec.alive() or self.say(f"Screen recorder stopped: {self.rec.why()}"))
         except OSError as e: self.say(f"Cannot record: {e}")
     def clip(self):
-        if self.busy or not self.rec: return
+        if not self.rec: return self.say("Clip failed: screen recorder is not running")
+        if self.busy: return
         self.busy = True; self.status.setText("Saving…")
         args = (int(self.length.currentText()), self.folder.text(), [s.value() for s in self.vol])
         def work():
@@ -175,6 +218,7 @@ class Window(QMainWindow):
                 self.sql("INSERT INTO clips(path,secs) VALUES(?,?)", (path, secs), refresh=False)
                 text = f"Clip saved: {secs:.0f} s" + (" (partial)" if secs < args[0] - 1 else "")
             except Exception as e: text = f"Clip failed: {e}"
+            if text.startswith("Clip saved") and get("sounds", True): extras.play("done")
             self.busy = False; self.msg.emit(text)
         threading.Thread(target=work).start()
     def header(self):
@@ -199,7 +243,7 @@ class Window(QMainWindow):
             (2, n[2], "Add Friend: not available until there is a server."), (3, n[3], "My Friends: also needs the server."),
             (4, n[4], "Profile: edit your picture and names."), (0, self.me, "Your profile is also here."),
             (5, n[5], "Settings, where everything below lives."), (5, self.length, "Pick 15, 30, 45 or 60 seconds."),
-            (5, self.name, "Type your voice name, then press the test button below."), (5, self.keys, "Or set a keyboard shortcut."),
+            (5, self.name, "Type your voice name, then press the test button below."), (5, self.name, "Voice training: say five short phrases so it learns how you sound."), (5, self.keys, "Or set a keyboard shortcut."),
             (5, self.vol[0], "Mix voice chat, game and mic volumes."), (5, s.widget(5), "Scroll here for layout, outline colors and storage.")])
     def closeEvent(self, e):
         e.ignore(); self.hide() if QSystemTrayIcon.isSystemTrayAvailable() else self.showMinimized()
@@ -213,6 +257,7 @@ def main():
     app.setStyleSheet(style()); app.setDesktopFileName("clippedbytux"); app.setQuitOnLastWindowClosed(False)
     app.setWindowIcon(QIcon(os.path.join(os.path.dirname(__file__), "icon.svg")))
     QLocalServer.removeServer(name); server = QLocalServer(); server.listen(name)
+    clicks = Clicks(); app.installEventFilter(clicks)
     w = Window()
     def incoming():
         c = server.nextPendingConnection()

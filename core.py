@@ -4,22 +4,25 @@ DATA = Path.home() / ".local/share/clippedbytux"
 
 class Recorder:
     """60 s replay buffer. Tracks: voice chat, everything else, mic."""
-    def __init__(self, app):
+    def __init__(self, app, mic):
         self.raw = DATA / "raw"; self.raw.mkdir(parents=True, exist_ok=True)
         target = "portal" if os.environ.get("WAYLAND_DISPLAY") else "screen"
         self.saved = queue.Queue()
         self.p = subprocess.Popen(["gpu-screen-recorder", "-w", target, "-restore-portal-session", "yes",
             "-f", "60", "-keyint", "1", "-r", "62", "-c", "mp4", "-a", f"app:{app}",
-            "-a", f"app-inverse:{app}", "-a", "default_input", "-o", str(self.raw)],
-            stdout=subprocess.PIPE, text=True)
+            "-a", f"app-inverse:{app}|app-inverse:ClippedbyTux", "-a", f"device:{mic}" if mic else "default_input", "-o", str(self.raw)],
+            stdout=subprocess.PIPE, stderr=open(DATA / "recorder.log", "w"), text=True)
         threading.Thread(target=lambda: [self.saved.put(l.strip()) for l in self.p.stdout], daemon=True).start()
 
     def alive(self):
         return self.p.poll() is None
 
+    def why(self):
+        return " ".join((DATA / "recorder.log").read_text().strip().splitlines()[-2:])[-200:]
+
     def clip(self, seconds, folder, volumes):
         if not self.alive():
-            raise OSError("screen recorder is not running (check screen capture permission)")
+            raise OSError(f"screen recorder stopped: {self.why()}")
         self.p.send_signal(signal.SIGUSR1)
         try:
             raw = self.saved.get(timeout=20)
@@ -47,21 +50,27 @@ def mix(raw, seconds, folder, volumes):
     info = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(out)])
     return str(out), float(info)
 
-def listen(name, heard, failed):
+def transcribe(data):
+    from vosk import Model, KaldiRecognizer
+    rec = KaldiRecognizer(Model(str(DATA / "model")), 16000)
+    rec.AcceptWaveform(data)
+    return json.loads(rec.FinalResult())["text"]
+
+def listen(name, heard, failed, mic="", extra=()):
     """Offline 'NAME clip that' detector. Returns a stop function."""
     from vosk import Model, KaldiRecognizer, SetLogLevel
     SetLogLevel(-1)
     model = Model(str(DATA / "model"))
-    unknown = [w for w in name.lower().split() if model.find_word(w) < 0]
+    unknown = [w for w in name.lower().split() if model.vosk_model_find_word(w) < 0]
     if not name.strip() or unknown:
         raise ValueError(f"the voice model doesn't know: {' '.join(unknown)}. Pick a dictionary word or name")
     phrase = f"{name.lower().strip()} clip that"
-    rec = KaldiRecognizer(model, 16000, json.dumps([phrase, "[unk]"]))
+    rec = KaldiRecognizer(model, 16000, json.dumps([phrase, *extra, "[unk]"]))
     p = subprocess.Popen(["parec", "--raw", "--format=s16le", "--rate=16000", "--channels=1",
-                          "--latency-msec=100"], stdout=subprocess.PIPE)
+                          "--latency-msec=100", *([f"--device={mic}"] if mic else [])], stdout=subprocess.PIPE)
     def work():
         while data := p.stdout.read(8000):
-            if rec.AcceptWaveform(data) and json.loads(rec.Result())["text"] == phrase:
+            if rec.AcceptWaveform(data) and json.loads(rec.Result())["text"] in {phrase, *extra}:
                 heard()
         if p.wait() > 0:
             failed("Microphone unavailable: voice activation stopped")
