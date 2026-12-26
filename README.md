@@ -1,5 +1,7 @@
 # ClippedbyTux
 
+<p align="center"><img src="icon.png" width="180" alt="ClippedbyTux icon: a penguin wearing a headset"></p>
+
 A Linux game clipping app for Arch Linux and derivatives, written in Python with
 Qt. It keeps the last minute of your screen and sound in memory, and saves it
 when you say **"Capri, clip that"**, press a shortcut or click **Clip now**. It
@@ -82,3 +84,8 @@ is supported.
 
 ClippedbyTux was made with AI assistance. Its code and this README were largely
 written with Claude, an AI model by Anthropic.
+
+## Credits
+
+The icon is based on Tux, the Linux mascot, created by Larry Ewing
+(lewing@isc.tamu.edu) using The GIMP.

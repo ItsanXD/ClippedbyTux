@@ -116,7 +116,9 @@ class Window(QMainWindow):
         for s in self.stats: s.setObjectName("stat"); stats.addWidget(s)
         self.hero = hero; main.addWidget(hero)
         self.stack = QStackedWidget(); main.addWidget(self.stack)
-        logo = QLabel("▶ ClippedbyTux"); logo.setObjectName("title"); side.addWidget(logo)
+        brand = QHBoxLayout(); side.addLayout(brand); mark = QLabel()
+        mark.setPixmap(QPixmap(os.path.join(os.path.dirname(__file__), "icon.png")).scaled(36, 36, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+        brand.addWidget(mark); brand.addWidget(QLabel("ClippedbyTux", objectName="title"), 1)
         self.nav, self.lists = [], []
         for i, name in enumerate(("▶  My Clips", "★  Favorites", "🗀  Folders", "●  Profile", "⚙  Settings")):
             b = button(name, lambda i=i: self.show_page(i), "nav"); b.setCheckable(True); b.setFixedWidth(170)
@@ -369,7 +371,7 @@ def main():
     if sock.waitForConnected(300):
         sock.write(b"clip" if "--clip" in sys.argv else b"show"); sock.waitForBytesWritten(); return
     app.setStyleSheet(style()); app.setDesktopFileName("clippedbytux"); app.setQuitOnLastWindowClosed(False)
-    app.setWindowIcon(QIcon(os.path.join(os.path.dirname(__file__), "icon.svg")))
+    app.setWindowIcon(QIcon(os.path.join(os.path.dirname(__file__), "icon.png")))
     QLocalServer.removeServer(name); server = QLocalServer(); server.listen(name)
     clicks = Clicks(); app.installEventFilter(clicks); effects = fx.Effects(get); app.installEventFilter(effects)
     w = Window()
