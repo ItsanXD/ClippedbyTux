@@ -1,3 +1,4 @@
+from i18n import T
 import os
 from PyQt6.QtCore import *
 from PyQt6.QtGui import *
@@ -34,11 +35,11 @@ def profile_card(get, small, count, edit):
     body.addWidget(label(get("user", ""), "hint"))
     def section(head, text):
         panel = QFrame(objectName="section"); v = QVBoxLayout(panel); v.addWidget(label(head, "hint")); v.addWidget(label(text)); body.addWidget(panel)
-    section("Bio", get("bio", "") or "No bio yet.")
+    section(T("Bio"), get("bio", "") or "No bio yet.")
     if not small:
-        section("Member Since", get("since", ""))
-        section("Clips saved", str(count))
-    b = QPushButton("✎  Edit Profile", objectName="edit"); b.setCursor(Qt.CursorShape.PointingHandCursor); b.clicked.connect(lambda: edit()); body.addWidget(b)
+        section(T("Member Since"), get("since", ""))
+        section(T("Clips saved"), str(count))
+    b = QPushButton(T("✎  Edit Profile"), objectName="edit"); b.setCursor(Qt.CursorShape.PointingHandCursor); b.clicked.connect(lambda: edit()); body.addWidget(b)
     if not small: box.addStretch()
     return card
 
@@ -69,7 +70,7 @@ def crop_banner(parent, path, out):
     d, box = ui.popup(parent, "Crop banner", "Drag the picture to position it. Use the slider or scroll to zoom.")
     zoom = QSlider(Qt.Orientation.Horizontal, minimum=100, maximum=500); crop = Cropper(img, zoom)
     box.addWidget(crop); box.addWidget(zoom)
-    box.addWidget(QPushButton("Use this crop", objectName="big", clicked=d.accept)); box.addWidget(QPushButton("Cancel", clicked=d.reject))
+    box.addWidget(QPushButton("Use this crop", objectName="big", clicked=d.accept)); box.addWidget(QPushButton(T("Cancel"), clicked=d.reject))
     return bool(d.exec()) and img.copy(crop.source().toRect()).scaled(1600, 320, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation).save(out)
 
 def new_folder(parent):
@@ -85,7 +86,7 @@ def new_folder(parent):
         if path: icon[0] = path; own.setText("✓ Custom image chosen")
     own = QPushButton("Use my own image…"); own.clicked.connect(image); box.addWidget(own)
     ok = QPushButton("Create", objectName="big"); ok.clicked.connect(lambda: name.text().strip() and d.accept()); box.addWidget(ok)
-    box.addWidget(QPushButton("Cancel", clicked=d.reject))
+    box.addWidget(QPushButton(T("Cancel"), clicked=d.reject))
     return (name.text().strip(), icon[0]) if d.exec() else None
 
 def pick_clips(parent, paths):
@@ -93,7 +94,7 @@ def pick_clips(parent, paths):
     items = QListWidget(); box.addWidget(items)
     for p in paths:
         it = QListWidgetItem(p.rsplit("/", 1)[-1].removesuffix(".mp4")); it.setData(Qt.ItemDataRole.UserRole, p); it.setCheckState(Qt.CheckState.Unchecked); items.addItem(it)
-    box.addWidget(QPushButton("Add selected", objectName="big", clicked=d.accept)); box.addWidget(QPushButton("Cancel", clicked=d.reject))
+    box.addWidget(QPushButton("Add selected", objectName="big", clicked=d.accept)); box.addWidget(QPushButton(T("Cancel"), clicked=d.reject))
     if not d.exec(): return []
     return [items.item(i).data(Qt.ItemDataRole.UserRole) for i in range(items.count()) if items.item(i).checkState() == Qt.CheckState.Checked]
 
@@ -108,8 +109,8 @@ def folders_page(win):
     found = win.sql("SELECT name,icon FROM folders WHERE id=?", (win.opened,), refresh=False) if win.opened else []
     if not found:
         rows = win.sql("SELECT id,name,icon,(SELECT COUNT(*) FROM folder_clips WHERE folder=id) FROM folders", refresh=False)
-        top.addWidget(btn("＋  Create Folder", create, "big")); top.addStretch()
-        box.addWidget(Header("🗀", "Folders", f"{len(rows)} folders · {sum(r[3] for r in rows)} clips sorted", win.get))
+        top.addWidget(btn(T("＋  Create Folder"), create, "big")); top.addStretch()
+        box.addWidget(Header("🗀", T("Folders"), f"{len(rows)} {T('folders')} · {sum(r[3] for r in rows)} {T('clips')}", win.get))
         grid = QGridLayout(); grid.setSpacing(14); box.addLayout(grid); cols = max(1, win.stack.width() // 300)
         for n, (fid, name, icon, count) in enumerate(rows):
             tile = Tile(lambda f=fid: go(f))
@@ -117,7 +118,7 @@ def folders_page(win):
                 face = QLabel(); face.setPixmap(QPixmap(icon).scaled(56, 56, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
             else:
                 face = label(icon); face.setStyleSheet("font-size:46px")
-            tile.box.addWidget(face); tile.box.addWidget(label(name, "title")); tile.box.addWidget(label(f"{count} clips", "hint"))
+            tile.box.addWidget(face); tile.box.addWidget(label(name, "title")); tile.box.addWidget(label(f"{count} {T('clips')}", "hint"))
             strip = QHBoxLayout(); tile.box.addLayout(strip)
             paths = [r[0] for r in win.sql("SELECT path FROM folder_clips WHERE folder=? LIMIT 3", (fid,), refresh=False)]
             for k in range(3): strip.addWidget(thumb(win.thumb_path(paths[k]) if k < len(paths) else "", 76, 46))
@@ -135,21 +136,21 @@ def folders_page(win):
         if win.confirm("Delete folder?", "Your clips are not deleted."):
             fid, win.opened = win.opened, None
             win.sql("DELETE FROM folder_clips WHERE folder=?", (fid,), refresh=False); win.sql("DELETE FROM folders WHERE id=?", (fid,))
-    top.addWidget(btn("←  Folders", lambda: go(None))); top.addWidget(label(name if "/" in icon else f"{icon}  {name}", "title"), 1)
-    top.addWidget(btn("＋  Add Clip", add, "big")); top.addWidget(btn("Delete folder", drop))
+    top.addWidget(btn(T("←  Folders"), lambda: go(None))); top.addWidget(label(name if "/" in icon else f"{icon}  {name}", "title"), 1)
+    top.addWidget(btn(T("＋  Add Clip"), add, "big")); top.addWidget(btn(T("Delete folder"), drop))
     inside = {r[0] for r in win.sql("SELECT path FROM folder_clips WHERE folder=?", (win.opened,), refresh=False)}
     rows = [r for r in win.clips() if r[0] in inside]
     for r in rows: box.addWidget(win.card(*r, win.opened))
-    if not rows: box.addWidget(label("This folder is empty.", "hint"))
+    if not rows: box.addWidget(label(T("This folder is empty."), "hint"))
     return page
 
 def favorite(win, path, secs):
     tile = Tile(lambda: win.watch(path))
     tile.box.addWidget(thumb(win.thumb_path(path), 300, 170), 0, Qt.AlignmentFlag.AlignCenter)
     tile.box.addWidget(label(path.rsplit("/", 1)[-1].removesuffix(".mp4"))); row = QHBoxLayout(); tile.box.addLayout(row)
-    row.addWidget(label(f"{secs:.0f} s · click to play", "hint"), 1)
-    r = QPushButton("Rename"); r.clicked.connect(lambda: win.watch(path, True)); row.addWidget(r)
-    b = QPushButton("★ Unfavorite", objectName="c1"); b.clicked.connect(lambda: win.sql("UPDATE clips SET fav=0 WHERE path=?", (path,))); row.addWidget(b)
+    row.addWidget(label(f"{secs:.0f} s · " + T("click to play"), "hint"), 1)
+    r = QPushButton(T("Rename")); r.clicked.connect(lambda: win.watch(path, True)); row.addWidget(r)
+    b = QPushButton(T("★ Unfavorite"), objectName="c1"); b.clicked.connect(lambda: win.sql("UPDATE clips SET fav=0 WHERE path=?", (path,))); row.addWidget(b)
     return tile
 
 class Header(QFrame):
@@ -234,7 +235,7 @@ def watch(win, path, renaming=False):
             note.setText(f"Not renamed: {e}")
         player.setSource(QUrl.fromLocalFile(current[0])); player.play()
     last = QHBoxLayout(); box.addLayout(last); last.addWidget(name, 1)
-    last.addWidget(button("Rename", rename)); last.addWidget(button("Close", d.accept)); box.addWidget(note)
+    last.addWidget(button(T("Rename"), rename)); last.addWidget(button(T("Close"), d.accept)); box.addWidget(note)
     name.returnPressed.connect(rename)
     for key, fn in (("Space", toggle), ("F11", full)): QShortcut(QKeySequence(key), d, fn)
     d.finished.connect(lambda: (player.stop(), player.setSource(QUrl()), d.deleteLater()))

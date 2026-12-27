@@ -1,3 +1,4 @@
+from i18n import T
 import math, os, random, select, struct, subprocess, threading, wave, json
 from PyQt6.QtCore import Qt
 import ui
@@ -28,10 +29,10 @@ def train(parent, name, folder, mic, count):
     pool = ["{} clip that", "oh wow, {} clip that", "no way, {} clip that", "{} clip that please",
             "okay {} clip that", "that was crazy, {} clip that", "quick, {} clip that"]
     out = os.path.join(folder, "Voice samples"); os.makedirs(out, exist_ok=True)
-    d, box = ui.popup(parent, "🎙  Voice training", "Speak normally, the way you would while playing.")
+    d, box = ui.popup(parent, T("🎙  Voice training"), "Speak normally, the way you would while playing.")
     label = QLabel(objectName="title", wordWrap=True, alignment=Qt.AlignmentFlag.AlignCenter); label.setMinimumHeight(120)
     go = QPushButton("●  Record (4 seconds)", objectName="big"); box.addWidget(label); box.addWidget(go)
-    box.addWidget(QPushButton("Skip", clicked=d.reject))
+    box.addWidget(QPushButton(T("Skip"), clicked=d.reject))
     todo = random.sample(pool, count) if count > 1 else [pool[0]]
     heard = []
     def show(): label.setText(f'{len(heard)+1}/{count}  Press Record, then say:\n\n"{todo[len(heard)].format(name)}"')
