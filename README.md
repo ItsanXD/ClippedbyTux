@@ -2,7 +2,7 @@
 
 <p align="center"><img src="icon.png" width="180" alt="ClippedbyTux icon: a penguin wearing a headset"></p>
 
-A Linux game clipping app for Arch Linux and derivatives, written in Python with
+A Linux game clipping app, written in Python with
 Qt. It keeps the last minute of your screen and sound in memory, and saves it
 when you say **"Tux, clip that"**, press a shortcut or click **Clip now**. It
 is **not** an auto-clipper: nothing is saved unless you ask.
@@ -29,6 +29,20 @@ chosen length and mixes the tracks at your volumes. [Vosk](https://alphacephei.c
 listens for your phrase. Voice samples do not retrain the model: they add the
 wording it heard from you as an accepted phrase.
 
+## Supported distros
+
+| Distro | Status |
+| --- | --- |
+| Arch Linux | Tested |
+| CachyOS, EndeavourOS, Manjaro, Garuda | (Untested) |
+| Fedora, Nobara | (Untested) |
+| Ubuntu 24.04+, Linux Mint 22+, Pop!_OS 24.04+ | (Untested) |
+| Debian 13+ | (Untested) |
+
+Outside Arch, the installer gets the recorder as a Flatpak unless one is already
+installed. Fedora may need the full FFmpeg from RPM Fusion for thumbnails and
+playback. Atomic distros such as Bazzite are not supported.
+
 ## Install
 
 ```sh
@@ -37,8 +51,8 @@ cd ClippedbyTux
 bash install.sh
 ```
 
-The installer adds the packages, downloads the English voice model and creates an
-app menu entry. It needs PipeWire with `pipewire-pulse`.
+The same commands work on every distro above. The installer adds the packages, downloads the English voice model and creates an
+app menu entry. It needs PipeWire with `pipewire-pulse`. Install `git` first if you don't have it.
 
 ### Shortcuts on Wayland
 
@@ -77,8 +91,7 @@ If you joined the `input` group only for this: `sudo gpasswd -d $USER input`.
 
 ## Limitations
 
-No search or separate music volume yet. Only Arch
-is supported.
+No search or separate music volume yet.
 
 ## AI Disclaimer
 

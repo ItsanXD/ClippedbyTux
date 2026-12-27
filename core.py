@@ -1,4 +1,4 @@
-import json, os, queue, re, signal, subprocess, threading, time
+import json, os, queue, re, shutil, signal, subprocess, threading, time
 from pathlib import Path
 DATA = Path.home() / ".local/share/clippedbytux"
 
@@ -8,11 +8,23 @@ class Recorder:
         self.raw = DATA / "raw"; self.raw.mkdir(parents=True, exist_ok=True)
         target = "portal" if os.environ.get("WAYLAND_DISPLAY") else "screen"
         self.saved = queue.Queue()
-        self.p = subprocess.Popen(["gpu-screen-recorder", "-w", target, "-restore-portal-session", "yes",
+        self.flatpak = not shutil.which("gpu-screen-recorder")
+        start = ["flatpak", "run", "--die-with-parent", f"--filesystem={self.raw}", "--command=gpu-screen-recorder",
+                 "com.dec05eba.gpu_screen_recorder"] if self.flatpak else ["gpu-screen-recorder"]
+        self.p = subprocess.Popen(start + ["-w", target, "-restore-portal-session", "yes",
             "-f", "60", "-keyint", "1", "-r", "62", "-c", "mp4", "-a", f"app:{app}",
             "-a", f"app-inverse:{app}", "-a", f"device:{mic}" if mic else "default_input", "-a", "default_output", "-o", str(self.raw)],
             stdout=subprocess.PIPE, stderr=open(DATA / "recorder.log", "w"), text=True)
         threading.Thread(target=lambda: [self.saved.put(l.strip()) for l in self.p.stdout], daemon=True).start()
+
+    def signal(self, sig):
+        """A signal to 'flatpak run' would not reach the recorder, so find the recorder that writes to our folder."""
+        if not self.flatpak:
+            return self.p.send_signal(sig)
+        raw = re.sub(r"([.^$*+?()\[\]{}|\\])", r"\\\1", str(self.raw))
+        found = subprocess.run(["pkill", f"-{int(sig)}", "-f", f"^(/app/bin/)?gpu-screen-recorder -w .*-o {raw}$"])
+        if found.returncode:
+            raise OSError("the Flatpak recorder is not running yet")
 
     def alive(self):
         return self.p.poll() is None
@@ -23,7 +35,7 @@ class Recorder:
     def clip(self, seconds, folder, volumes):
         if not self.alive():
             raise OSError(f"screen recorder stopped: {self.why()}")
-        self.p.send_signal(signal.SIGUSR1)
+        self.signal(signal.SIGUSR1)
         try:
             raw = self.saved.get(timeout=20)
         except queue.Empty:
@@ -34,8 +46,13 @@ class Recorder:
             Path(raw).unlink(missing_ok=True)
 
     def stop(self):
-        if self.alive():
-            self.p.send_signal(signal.SIGINT)
+        if not self.alive():
+            return
+        try:
+            self.signal(signal.SIGINT)
+            self.p.wait(3)  # so a restarted recorder is never confused with this one
+        except (OSError, subprocess.TimeoutExpired):
+            self.p.kill()
 
 def audible(raw, track, seconds):
     r = subprocess.run(["ffmpeg", "-hide_banner", "-sseof", f"-{seconds}", "-i", raw, "-map", f"0:a:{track}",

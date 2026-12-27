@@ -215,6 +215,7 @@ def watch(win, path, renaming=False):
     play = button("⏯", toggle); row.addWidget(play); row.addWidget(seek, 1); row.addWidget(clock); row.addWidget(QLabel("🔊")); row.addWidget(loud)
     def full(): d.setWindowState(d.windowState() ^ Qt.WindowState.WindowFullScreen)
     row.addWidget(button("⛶", full))
+    row.addWidget(button("Open externally", lambda: (player.pause(), QDesktopServices.openUrl(QUrl.fromLocalFile(current[0])))))
     player.durationChanged.connect(seek.setMaximum)
     def moved(ms):
         seek.blockSignals(True); seek.setValue(ms); seek.blockSignals(False)
