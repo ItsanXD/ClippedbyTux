@@ -8,39 +8,25 @@ def glass():
     return bool(QApplication.instance().property("glass"))
 
 # start height, two curve controls, end height (fractions of the window), left colour, right colour
-# curve: start y, control 1, control 2, end (x, y as window fractions); crest colour, deep colour
-RIBBONS = (((.80, .34, .70, .46, .06, .84, -.08), "#bfe4ff", "#1173e6"),
-           ((.94, .36, .80, .52, .34, 1.02, .10), "#6cc0ff", "#0440c4"),
-           ((1.08, .34, .68, .70, .66, 1.02, .40), "#8fd0ff", "#0229a0"),
-           ((1.14, .52, .80, .78, .96, 1.02, .68), "#3d94f5", "#01145e"))
 SHARP = BLUR = None
 
-def blurred(pix, by):
+def blurred(pix):
+    """Halve step by step, then double step by step: a single big jump leaves blocks."""
     smooth, any_ = Qt.TransformationMode.SmoothTransformation, Qt.AspectRatioMode.IgnoreAspectRatio
-    small = pix.scaled(max(1, pix.width() // by), max(1, pix.height() // by), any_, smooth)
-    return small.scaled(pix.width() // 2, pix.height() // 2, any_, smooth).scaled(pix.width(), pix.height(), any_, smooth)
+    sizes, img = [], pix
+    for _ in range(4):
+        sizes.append(img.size())
+        img = img.scaled(max(1, img.width() // 2), max(1, img.height() // 2), any_, smooth)
+    for size in reversed(sizes):
+        img = img.scaled(size, any_, smooth)
+    return img
 
 def paint_sky(q, w, h):
-    """Glossy blue folds under a pale sky."""
-    q.setRenderHint(QPainter.RenderHint.Antialiasing)
-    sky = QLinearGradient(0, 0, w * .25, h)
-    for at, c in ((0, "#b7c0da"), (.38, "#dcd0a8"), (.62, "#c9cdb8"), (1, "#3f86dc")):
-        sky.setColorAt(at, QColor(c))
-    q.fillRect(0, 0, w, h, sky)
-    haze = QLinearGradient(w * .3, 0, w, h * .3); haze.setColorAt(0, QColor(40, 120, 230, 0)); haze.setColorAt(1, QColor(30, 100, 225, 210))
-    q.fillRect(0, 0, w, h, haze)
-    for (y0, x1, y1, x2, y2, x3, y3), crest, deep in RIBBONS:
-        path = QPainterPath(QPointF(-40, h * y0)); path.cubicTo(w * x1, h * y1, w * x2, h * y2, w * x3, h * y3)
-        body = QPainterPath(path); body.lineTo(w + 60, h * y3); body.lineTo(w + 60, h + 60); body.lineTo(-40, h + 60)
-        mid = path.pointAtPercent(.5)
-        g = QLinearGradient(mid, mid + QPointF(w * .16, h * .34)); g.setColorAt(0, QColor(crest))
-        g.setColorAt(.22, QColor(deep).lighter(150)); g.setColorAt(.65, QColor(deep)); g.setColorAt(1, QColor(deep).lighter(135))
-        q.setBrush(Qt.BrushStyle.NoBrush)
-        for width, alpha in ((46, 12), (24, 18), (11, 25)):  # soft shadow above each fold
-            q.setPen(QPen(QColor(0, 20, 90, alpha), width)); q.drawPath(path.translated(-6, -8))
-        q.setPen(Qt.PenStyle.NoPen); q.setBrush(g); q.drawPath(body); q.setBrush(Qt.BrushStyle.NoBrush)
-        for off, width, alpha in ((9, 16, 28), (4, 6, 60), (1, 1.6, 215)):  # gloss along the edge
-            q.setPen(QPen(QColor(225, 244, 255, alpha), width)); q.drawPath(path.translated(off * .6, off))
+    """Placeholder until the real artwork arrives."""
+    g = QLinearGradient(0, 0, w * .4, h)
+    for at, color in ((0, "#3f8fd8"), (.55, "#6fc3e0"), (1, "#5fae6a")):
+        g.setColorAt(at, QColor(color))
+    q.fillRect(0, 0, w, h, g)
 
 def glass_pane(o, radius, lift=0):
     """Clear glass: lightly frosted middle, a rim that bends the scene, and specular edges."""
@@ -52,9 +38,13 @@ def glass_pane(o, radius, lift=0):
     rim = max(5.0, min(14.0, r.height() * .18))
     inner = QPainterPath(); inner.addRoundedRect(r.adjusted(rim, rim, -rim, -rim), max(2, radius - rim), max(2, radius - rim))
     p.setClipPath(shape); p.drawPixmap(r, BLUR, at)
-    ring = shape.subtracted(inner)
-    for grow, alpha in ((rim * 2.2, 1.0), (rim * 1.1, .45)):  # refraction: the rim squeezes in what lies outside
-        p.setOpacity(alpha); p.setClipPath(ring); p.drawPixmap(r, SHARP, at.adjusted(-grow, -grow, grow, grow))
+    for step in range(6):  # refraction in thin bands, strongest at the very edge, so there are no jumps
+        a, b = rim * step / 6, rim * (step + 1) / 6
+        outer, hole = QPainterPath(), QPainterPath()
+        outer.addRoundedRect(r.adjusted(a, a, -a, -a), max(2, radius - a), max(2, radius - a))
+        hole.addRoundedRect(r.adjusted(b, b, -b, -b), max(2, radius - b), max(2, radius - b))
+        grow = rim * .9 * (1 - step / 6) ** 2
+        p.setClipPath(outer.subtracted(hole)); p.drawPixmap(r, BLUR, at.adjusted(-grow, -grow, grow, grow))
     p.setOpacity(1); p.setClipPath(shape)
     p.fillPath(shape, QColor(8, 30, 80, 48))
     if lift: p.fillPath(shape, QColor(255, 255, 255, lift))
@@ -80,7 +70,7 @@ class Backdrop(QWidget):
         if not self.cache or self.cache.size() != self.size():
             self.cache = QPixmap(self.size()); q = QPainter(self.cache); w, h = self.width(), self.height()
             paint_sky(q, w, h)
-            q.end(); global SHARP, BLUR; SHARP, BLUR = self.cache, blurred(self.cache, 14)
+            q.end(); global SHARP, BLUR; SHARP, BLUR = self.cache, blurred(self.cache)
         p.drawPixmap(0, 0, self.cache)
 
 class Wipe(QWidget):
