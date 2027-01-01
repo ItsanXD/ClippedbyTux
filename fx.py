@@ -25,7 +25,7 @@ class Hero(QFrame):
         super().__init__(); self.get, self.t = get, 0.0
         timer = QTimer(self); timer.timeout.connect(self.tick); timer.start(16)
     def tick(self):
-        if self.isVisible() and self.window().isActiveWindow(): self.t += .016; self.update()
+        if not theme.glass() and self.isVisible() and self.window().isActiveWindow(): self.t += .016; self.update()
     def paintEvent(self, e):
         p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1); path = QPainterPath(); path.addRoundedRect(r, 18, 18)
@@ -110,15 +110,14 @@ class Switch(QWidget):
     """Page change: the old page sinks back while the new blocks spring in one after another."""
     def __init__(self, win, before, area, blocks, direction):
         super().__init__(win); self.win, self.before, self.area, self.blocks, self.dir, self.t = win, before, area, blocks, direction, 0.0
-        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents); self.setGeometry(area); self.show(); self.raise_()
-        run(self, 720, lambda v: (setattr(self, "t", v), self.update()), self.deleteLater)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents); self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent); self.setGeometry(area); self.show(); self.raise_()
+        run(self, 560, lambda v: (setattr(self, "t", v), self.update()), self.deleteLater)
     def piece(self, p, pix, at, dy, scale, opacity):
-        p.save(); p.setOpacity(opacity); c = QPointF(at.center()); p.translate(c.x(), c.y() + dy); p.scale(scale, scale)
+        p.save(); p.setOpacity(opacity); c = QPointF(at.center()); p.translate(c.x(), c.y() + int(dy))
         r = QRectF(-at.width() / 2, -at.height() / 2, at.width(), at.height())
         path = QPainterPath(); path.addRoundedRect(r, 20, 20); p.setClipPath(path); p.drawPixmap(r.topLeft(), pix); p.restore()
     def paintEvent(self, e):
-        p = QPainter(self); p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
-        back = getattr(self.win.centralWidget(), "cache", None)
+        p = QPainter(self); back = getattr(self.win.centralWidget(), "cache", None)
         if theme.glass() and back: p.drawPixmap(-self.area.x(), -self.area.y(), back)
         else: p.fillRect(self.rect(), QColor("#000"))
         out = min(1.0, self.t / .32)

@@ -121,7 +121,7 @@ def folders_page(win):
             tile.box.addWidget(face); tile.box.addWidget(label(name, "title")); tile.box.addWidget(label(f"{count} {T('clips')}", "hint"))
             strip = QHBoxLayout(); tile.box.addLayout(strip)
             paths = [r[0] for r in win.sql("SELECT path FROM folder_clips WHERE folder=? LIMIT 3", (fid,), refresh=False)]
-            for k in range(3): strip.addWidget(thumb(win.thumb_path(paths[k]) if k < len(paths) else "", 76, 46))
+            for k in range(3): strip.addWidget(thumb(win.thumb_path(paths[k]) if k < len(paths) else "", 68, 42))
             grid.addWidget(tile, n // cols, n % cols)
         n = len(rows); new = Tile(create); new.setStyleSheet("#card{border:2px dashed #3a3a40}")
         plus = label("＋\nNew folder" if rows else "No folders yet!\n＋ Create one", "title"); plus.setAlignment(Qt.AlignmentFlag.AlignCenter); plus.setMinimumSize(230, 160)
@@ -146,7 +146,7 @@ def folders_page(win):
 
 def favorite(win, path, secs):
     tile = Tile(lambda: win.watch(path))
-    tile.box.addWidget(thumb(win.thumb_path(path), 300, 170), 0, Qt.AlignmentFlag.AlignCenter)
+    tile.box.addWidget(thumb(win.thumb_path(path), 272, 154), 0, Qt.AlignmentFlag.AlignCenter)
     tile.box.addWidget(label(path.rsplit("/", 1)[-1].removesuffix(".mp4"))); row = QHBoxLayout(); tile.box.addLayout(row)
     row.addWidget(label(f"{secs:.0f} s · " + T("click to play"), "hint"), 1)
     r = QPushButton(T("Rename")); r.clicked.connect(lambda: win.watch(path, True)); row.addWidget(r)
@@ -179,7 +179,7 @@ def thumb(path, w, h):
         out.setText("▶"); out.setStyleSheet("background:#1a1a1e;border-radius:8px;color:#52525b")
     else:
         big = pix.scaled(w, h, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation)
-        out.setPixmap(big.copy((big.width() - w) // 2, (big.height() - h) // 2, w, h))
+        out.setPixmap(theme.pearl(big.copy((big.width() - w) // 2, (big.height() - h) // 2, w, h)))
     return out
 
 class Tile(QFrame):

@@ -67,37 +67,57 @@ def kick(view, delta):
 def glass_pane(o, radius, lift=0):
     """A clear slab: soft shadow, bending rim, and a glint that slides as it moves."""
     if BLUR is None: return
-    p = QPainter(o); p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
-    win = o.window(); at = QRectF(QRect(o.mapTo(win, QPoint()), o.size()))
+    win = o.window(); corner = o.mapTo(win, QPoint()); energy = round(ENERGY * 12) / 12
+    key = (o.width(), o.height(), corner.x(), corner.y(), radius, lift, energy, DIRECTION if energy else 0, BLUR.cacheKey())
+    if getattr(o, "_key", None) != key:
+        o._key, o._pane = key, QPixmap(o.size()); o._pane.fill(Qt.GlobalColor.transparent)
+        render_pane(o._pane, o, win, QRectF(QRect(corner, o.size())), radius, lift)
+    QPainter(o).drawPixmap(0, 0, o._pane)
+
+def render_pane(target, o, win, at, radius, lift):
+    p = QPainter(target); p.setRenderHint(QPainter.RenderHint.Antialiasing)
     squish = 4 * ENERGY if o.height() > 60 else 0
     r = QRectF(o.rect()).adjusted(3 + squish, 2, -3 - squish, -5); radius = min(radius, r.height() / 2)
     def rounded(d):
         path = QPainterPath(); path.addRoundedRect(r.adjusted(d, d, -d, -d), max(2, radius - d), max(2, radius - d)); return path
     p.setPen(Qt.PenStyle.NoPen)
-    for spread, alpha in ((3, 9), (2, 12), (1, 16)):
+    for spread, alpha in ((2, 22),):
         p.setBrush(QColor(48, 60, 100, alpha)); p.drawRoundedRect(r.adjusted(-spread, -spread + 3, spread, spread + 2), radius + spread, radius + spread)
-    shape = rounded(0); sample = at.adjusted(r.x(), r.y(), r.right() - o.width(), r.bottom() - o.height())
-    p.setClipPath(shape); p.drawPixmap(r, BLUR, sample.translated(0, -10 * ENERGY * DIRECTION))
+    shape = rounded(0); origin = QPointF(-at.x(), -at.y())
+    def scene(pix, grow, lag):  # the backdrop as a brush: far cheaper than clipping to a path
+        brush = QBrush(pix); fx, fy = 1 - 2 * grow / max(60, r.width()), 1 - 2 * grow / max(30, r.height())
+        c = r.center(); t = QTransform().translate(c.x(), c.y()).scale(fx, fy).translate(-c.x(), -c.y())
+        brush.setTransform(QTransform.fromTranslate(origin.x(), origin.y() + lag) * t); return brush
+    p.setBrush(scene(BLUR, 0, 10 * ENERGY * DIRECTION)); p.drawPath(shape)
     rim = max(5.0, min(16.0, r.height() * .2))
-    bands = 3
-    for step in range(bands):
-        band = rounded(rim * step / bands).subtracted(rounded(rim * (step + 1) / bands))
-        grow = rim * (1.1 + 1.6 * ENERGY) * (1 - step / bands) ** 2
-        p.setClipPath(band); p.drawPixmap(r, SHARP, sample.adjusted(-grow, -grow, grow, grow).translated(0, -18 * ENERGY * DIRECTION))
-    p.setClipPath(shape); p.fillPath(shape, QColor(255, 255, 255, 38 + lift))
+    p.setBrush(Qt.BrushStyle.NoBrush); p.setPen(QPen(scene(SHARP, rim * (1 + 1.6 * ENERGY), 18 * ENERGY * DIRECTION), rim))
+    p.drawPath(rounded(rim / 2))
+    p.setPen(Qt.PenStyle.NoPen); p.setBrush(QColor(255, 255, 255, lift)); lift and p.drawPath(shape)
     phase = (at.center().y() / max(1, win.height()) * 1.7) % 1.4 - .2  # the glint follows scrolling
     stops = [(at_, alpha) for at_, alpha in ((phase - .14, 0), (phase, 55 + int(70 * ENERGY)), (phase + .14, 0)) if 0 <= at_ <= 1]
-    if any(alpha for _, alpha in stops):  # an empty gradient would paint black to white
+    if r.height() > 40 and any(alpha for _, alpha in stops):  # an empty gradient would paint black to white
         glint = QLinearGradient(r.left(), r.top(), r.right(), r.bottom())
         for at_, alpha in stops:
             glint.setColorAt(at_, QColor(255, 255, 255, alpha))
-        p.fillPath(shape, glint)
+        p.setBrush(glint); p.drawPath(shape)
     p.setClipping(False); p.setBrush(Qt.BrushStyle.NoBrush)
     p.setPen(QPen(QColor(70, 85, 130, 55), 1)); p.drawPath(rounded(-.5))
     edge = QLinearGradient(r.left() + r.width() * max(0, min(.8, phase)), r.top(), r.right(), r.bottom())
     for stop, alpha in ((0, 255), (.3, 120), (.55, 70), (1, 235)):
         edge.setColorAt(stop, QColor(255, 255, 255, alpha))
     p.setPen(QPen(QBrush(edge), 1.6)); p.drawPath(rounded(.6)); p.end()
+
+def pearl(pix):
+    """Rounded preview with a pearly rim in the glass theme."""
+    if pix.isNull() or not glass(): return pix
+    out = QPixmap(pix.size()); out.fill(Qt.GlobalColor.transparent); p = QPainter(out); p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    r = QRectF(out.rect()).adjusted(2, 2, -2, -2); path = QPainterPath(); path.addRoundedRect(r, 11, 11)
+    p.setClipPath(path); p.drawPixmap(0, 0, pix); p.setClipping(False)
+    g = QLinearGradient(r.topLeft(), r.bottomRight())
+    for at, c in ((0, "#ffffff"), (.3, "#fbd9e0"), (.55, "#f7f4ee"), (.75, "#cfe2ee"), (1, "#ffffff")):
+        g.setColorAt(at, QColor(c))
+    p.setPen(QPen(QBrush(g), 3)); p.drawPath(path); p.setPen(QPen(QColor(70, 85, 130, 60), 1)); p.drawRoundedRect(r.adjusted(-1.5, -1.5, 1.5, 1.5), 12, 12); p.end()
+    return out
 
 class Backdrop(QWidget):
     """Black in the dark theme. Painted once per size, so it costs nothing while gaming."""
@@ -114,7 +134,9 @@ class Backdrop(QWidget):
         if not self.cache or self.cache.size() != self.size():
             self.cache = QPixmap(self.size()); q = QPainter(self.cache); w, h = self.width(), self.height()
             paint_sky(q, w, h)
-            q.end(); global SHARP, BLUR; SHARP, BLUR = self.cache, blurred(self.cache)
+            q.end(); global SHARP, BLUR; SHARP, BLUR = self.cache.copy(), blurred(self.cache)
+            for layer in (SHARP, BLUR):  # bake the glass tint in, so each pane paints one layer less
+                q = QPainter(layer); q.fillRect(layer.rect(), QColor(255, 255, 255, 38)); q.end()
         p.drawPixmap(0, 0, self.cache)
 
 class Wipe(QWidget):

@@ -53,7 +53,7 @@ class Card(QFrame):
         box = QVBoxLayout(self) if grid else QHBoxLayout(self)
         thumb = core.DATA / (os.path.basename(path) + ".jpg")
         if get("layout", "List") != "Compact":
-            pic = QLabel(); pic.setPixmap(QPixmap(str(thumb)).scaledToWidth(180)); box.addWidget(pic)
+            pic = QLabel(); box.setContentsMargins(16, 12, 16, 14); pic.setPixmap(theme.pearl(QPixmap(str(thumb)).scaledToWidth(148, Qt.TransformationMode.SmoothTransformation))); box.addWidget(pic)
         box.addWidget(QLabel(f"{os.path.basename(path).removesuffix('.mp4')}\n{secs:.0f} s · {os.path.getsize(path)/1e6:.1f} MB"), 1)
         self.fav = fav
         self.star = button("★" if fav else "☆", lambda: win.sql("UPDATE clips SET fav=? WHERE path=?", (not fav, path)))
