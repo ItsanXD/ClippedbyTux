@@ -223,7 +223,9 @@ class Window(QMainWindow):
     def set_glass(self, on, source):
         before = self.grab()
         centre = source.mapTo(self, QPoint(20, source.height() // 2))
-        cfg.setValue("glass", on); apply_theme(); self.header(); self.slide(self.nav[self.stack.currentIndex()]); self.refresh()
+        cfg.setValue("glass", on)
+        for b in self.findChildren(QPushButton): b.setGraphicsEffect(None)
+        apply_theme(); self.header(); self.slide(self.nav[self.stack.currentIndex()]); self.refresh()
         theme.Wipe(self, before, centre)
         if get("sounds", True): extras.play("whoosh", get("sfx", 100))
     def color(self, key, default):
@@ -242,13 +244,13 @@ class Window(QMainWindow):
         self.refresh()
         if before and not self.findChild(Tour):
             for leftover in self.findChildren(fx.Switch): leftover.hide(); leftover.deleteLater()
-            QApplication.processEvents()  # let the new page lay out before picturing it
+            QApplication.sendPostedEvents()  # lay out the new page without running timers or animations
             fx.Switch(self, before, area, fx.blocks(self, area), 1 if i >= old else -1)
         QTimer.singleShot(0, lambda: self.slide(self.nav[i]))
     def slide(self, b):
         soft = theme.glass(); self.line.setVisible(not soft)
-        self.bar.setStyleSheet("background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 rgba(255,255,255,170),stop:.4 rgba(255,255,255,55),stop:1 rgba(255,255,255,120));border:1px solid white;border-radius:18px"
-                               if soft else f"background:{get('c1', '#00ff66')};border-radius:2px")
+        self.bar.setObjectName("lens" if soft else "")
+        self.bar.setStyleSheet("background:transparent;border:none" if soft else f"background:{get('c1', '#00ff66')};border-radius:2px")
         end = b.geometry() if soft else QRect(2, b.y() + 8, 4, b.height() - 16)
         start = self.bar.geometry() if self.bar.isVisible() and self.bar.width() == end.width() else end
         self.bar.show(); self.bar.setGeometry(start); self.bar.lower() if soft else self.bar.raise_()

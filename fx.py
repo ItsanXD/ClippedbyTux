@@ -29,7 +29,7 @@ class Hero(QFrame):
     def paintEvent(self, e):
         p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1); path = QPainterPath(); path.addRoundedRect(r, 18, 18)
-        p.fillPath(path, QColor(40, 80, 150, 95) if theme.glass() else QColor("#111113")); p.setClipPath(path); p.setPen(Qt.PenStyle.NoPen)
+        p.fillPath(path, QColor(0, 0, 0, 0) if theme.glass() else QColor("#111113")); p.setClipPath(path); p.setPen(Qt.PenStyle.NoPen)
         for k, key in enumerate(("c1", "c2")):
             c = QColor(self.get(key, ("#00ff66", "#00a843")[k])); c.setAlpha(65)
             x = r.width() * (.3 + .45*k + .18*math.sin(self.t*.6 + k*3)); y = r.height() * (.2 + .5*k)
@@ -45,11 +45,22 @@ class Effects(QObject):
     def __init__(self, get): super().__init__(); self.get = get
     def eventFilter(self, o, e):
         kind = e.type()
+        if kind == QEvent.Type.Paint and theme.glass() and isinstance(o, QWidget):
+            name = o.objectName()
+            if isinstance(o, (QPushButton, QComboBox, QLineEdit, QKeySequenceEdit)) and name != "nav" and not isinstance(o.parent(), (QComboBox, QKeySequenceEdit)):
+                down = isinstance(o, QPushButton) and o.isDown()
+                theme.glass_pane(o, 99, 70 if down else 40 if o.underMouse() else 30 if name in ("big", "edit") else 0)
+            elif name in ("side", "card", "profile", "popup", "tip", "lens") or type(o).__name__ in ("Hero", "Header"):
+                theme.glass_pane(o, 24, 26 if name == "lens" or (name == "card" and o.underMouse()) else 0)
+            elif name in ("stat", "section"):
+                theme.glass_pane(o, 16, 12)
+        if kind == QEvent.Type.Show and isinstance(o, QScrollArea) and not getattr(o, "_repaints", False):
+            o._repaints = True; o.verticalScrollBar().valueChanged.connect(o.viewport().update)
         if kind == QEvent.Type.Paint and isinstance(o, QSlider) and theme.glass():
             theme.paint_slider(o); return True
         if kind == QEvent.Type.Wheel and isinstance(o, (QSlider, QComboBox)):
             e.ignore(); return True  # scrolling the page must not change volumes or settings
-        if isinstance(o, QPushButton) and o.objectName() != "nav" and kind in (QEvent.Type.Enter, QEvent.Type.Leave):
+        if isinstance(o, QPushButton) and o.objectName() != "nav" and not theme.glass() and kind in (QEvent.Type.Enter, QEvent.Type.Leave):
             fx = o.graphicsEffect()
             if not fx:
                 fx = QGraphicsDropShadowEffect(o); fx.setOffset(0, 0); fx.setBlurRadius(0); fx.setColor(QColor(self.get("c1", "#00ff66"))); o.setGraphicsEffect(fx)
