@@ -51,6 +51,7 @@ class Effects(QObject):
             fx = o.graphicsEffect()
             if not fx:
                 fx = QGraphicsDropShadowEffect(o); fx.setOffset(0, 0); fx.setBlurRadius(0); fx.setColor(QColor(self.get("c1", "#00ff66"))); o.setGraphicsEffect(fx)
+            fx.setColor(QColor(self.get("c1", "#00ff66")))  # follows theme changes
             old = getattr(o, "_glow", None)
             try:
                 if old: old.stop()

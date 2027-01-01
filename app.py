@@ -7,7 +7,10 @@ from PyQt6.QtWidgets import *
 import core, hotkey, extras, shutil, json, ui, i18n, theme, fx, pages, time
 
 cfg = None
-def get(k, d): return cfg.value(k, d, type(d))
+def get(k, d):
+    if k == "raw_c2": return cfg.value("c2", d)
+    if k in ("c1", "c2") and cfg.value("glass", False, bool): return "#ffffff" if k == "c1" else "#bcd8ff"
+    return cfg.value(k, d, type(d))
 
 def apply_theme():
     on = get("glass", False)
@@ -220,7 +223,7 @@ class Window(QMainWindow):
     def set_glass(self, on, source):
         before = self.grab()
         centre = source.mapTo(self, QPoint(20, source.height() // 2))
-        cfg.setValue("glass", on); apply_theme(); self.slide(self.nav[self.stack.currentIndex()]); self.refresh()
+        cfg.setValue("glass", on); apply_theme(); self.header(); self.slide(self.nav[self.stack.currentIndex()]); self.refresh()
         theme.Wipe(self, before, centre)
         if get("sounds", True): extras.play("whoosh", get("sfx", 100))
     def color(self, key, default):
@@ -370,7 +373,7 @@ class Window(QMainWindow):
             if p:
                 img = QImage(p); s = min(img.width(), img.height()); pic[0] = str(core.DATA / "avatar.png")
                 img.copy((img.width()-s)//2, (img.height()-s)//2, s, s).scaled(256, 256).save(pic[0]); draw()
-        box.addWidget(button("Change picture", choose)); tint = [get("banner", get("c2", "#00a843"))]; art = [get("banner_img", "")]
+        box.addWidget(button("Change picture", choose)); tint = [get("banner", get("raw_c2", "#00a843"))]; art = [get("banner_img", "")]
         def banner():
             c = QColorDialog.getColor(QColor(tint[0]), d)
             if c.isValid(): tint[0] = c.name(); art[0] = ""

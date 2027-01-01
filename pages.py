@@ -18,7 +18,7 @@ class Banner(QWidget):
     def paintEvent(self, e):
         p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
         path = QPainterPath(); path.addRoundedRect(QRectF(0, 0, self.width(), self.h + 20), 14, 14)
-        p.setClipRect(0, 0, self.width(), self.h); p.fillPath(path, QColor(self.get("banner", self.get("c2", "#00a843")))); p.setClipping(False)  # or the avatar gets cut off
+        p.setClipRect(0, 0, self.width(), self.h); p.fillPath(path, QColor(self.get("banner", self.get("raw_c2", "#00a843")))); p.setClipping(False)  # or the avatar gets cut off
         pix = QPixmap(self.get("banner_img", ""))
         if not pix.isNull():
             p.setClipRect(0, 0, self.width(), self.h); p.setClipPath(path, Qt.ClipOperation.IntersectClip)
