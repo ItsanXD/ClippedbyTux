@@ -157,9 +157,9 @@ class Header(QFrame):
     """Gradient title banner with drifting symbols."""
     def __init__(self, symbol, title, sub, get):
         super().__init__(); self.symbol, self.title, self.sub, self.get, self.t = symbol, title, sub, get, 0.0; self.setFixedHeight(140)
-        timer = QTimer(self); timer.timeout.connect(self.tick); timer.start(40)
+        timer = QTimer(self); timer.timeout.connect(self.tick); timer.start(16)
     def tick(self):
-        if self.isVisible() and self.window().isActiveWindow(): self.t += .04; self.update()
+        if self.isVisible() and self.window().isActiveWindow(): self.t += .016; self.update()
     def paintEvent(self, e):
         p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
         path = QPainterPath(); path.addRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 18, 18)

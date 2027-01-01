@@ -233,15 +233,13 @@ class Window(QMainWindow):
         d = QFileDialog.getExistingDirectory(self, "Clip folder", self.folder.text())
         if d: self.folder.setText(d); cfg.setValue("folder", d)
     def show_page(self, i):
+        left = self.side.width() + 1
+        area = QRect(left, 0, self.width() - left, self.height())
+        before = self.grab(area) if self.isVisible() else None
         self.stack.setCurrentIndex(i); self.hero.setVisible(i < 2); self.opened = None
         for n, b in enumerate(self.nav): b.setChecked(n == i)
-        self.refresh(); fx.Cover(self.stack)
-        if not self.findChild(Tour):
-            fx.anim(self, 320, 22, 0, lambda v: self.stack.setContentsMargins(0, v, 0, 0))
-        if i < 2:
-            for n, c in enumerate(self.lists[i].widget().findChildren(Card)[:8]):
-                c.setMaximumHeight(0)
-                fx.anim(c, 260 + n*70, 0, c.sizeHint().height(), c.setMaximumHeight, lambda c=c: c.setMaximumHeight(16777215))
+        self.refresh()
+        if before: fx.Dissolve(self, before, area)
         QTimer.singleShot(0, lambda: self.slide(self.nav[i]))
     def slide(self, b):
         self.bar.setStyleSheet(f"background:{get('c1', '#00ff66')};border-radius:2px"); self.bar.setVisible(not theme.glass()); self.bar.raise_(); self.line.setVisible(not theme.glass())

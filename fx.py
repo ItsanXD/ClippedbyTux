@@ -6,8 +6,8 @@ from PyQt6.QtGui import *
 from PyQt6.QtWidgets import *
 
 def anim(owner, ms, start, end, step, done=None):
-    a = QVariantAnimation(owner); a.setDuration(ms); a.setStartValue(start); a.setEndValue(end)
-    a.setEasingCurve(QEasingCurve.Type.OutCubic); a.valueChanged.connect(step)
+    a = QVariantAnimation(owner); a.setDuration(int(ms * 1.35)); a.setStartValue(start); a.setEndValue(end)
+    a.setEasingCurve(QEasingCurve.Type.OutQuint); a.valueChanged.connect(step)
     if done: a.finished.connect(done)
     a.start(QAbstractAnimation.DeletionPolicy.DeleteWhenStopped); return a
 
@@ -23,9 +23,9 @@ class Cover(QWidget):
 class Hero(QFrame):
     def __init__(self, get):
         super().__init__(); self.get, self.t = get, 0.0
-        timer = QTimer(self); timer.timeout.connect(self.tick); timer.start(33)
+        timer = QTimer(self); timer.timeout.connect(self.tick); timer.start(16)
     def tick(self):
-        if self.isVisible() and self.window().isActiveWindow(): self.t += .033; self.update()
+        if self.isVisible() and self.window().isActiveWindow(): self.t += .016; self.update()
     def paintEvent(self, e):
         p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1); path = QPainterPath(); path.addRoundedRect(r, 18, 18)
@@ -45,6 +45,8 @@ class Effects(QObject):
     def __init__(self, get): super().__init__(); self.get = get
     def eventFilter(self, o, e):
         kind = e.type()
+        if kind == QEvent.Type.Paint and isinstance(o, QSlider) and theme.glass():
+            theme.paint_slider(o); return True
         if kind == QEvent.Type.Wheel and isinstance(o, (QSlider, QComboBox)):
             e.ignore(); return True  # scrolling the page must not change volumes or settings
         if isinstance(o, QPushButton) and o.objectName() != "nav" and kind in (QEvent.Type.Enter, QEvent.Type.Leave):
@@ -70,3 +72,12 @@ class Effects(QObject):
             bar._anim = anim(bar, 240, bar.value(), goal, bar.setValue, lambda: delattr(bar, "_goal"))
             return True
         return False
+
+class Dissolve(QWidget):
+    """The previous page, drifting up as it fades. No relayout, so it stays smooth."""
+    def __init__(self, win, picture, at):
+        super().__init__(win); self.picture, self.v = picture, 1.0
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents); self.setGeometry(at); self.show(); self.raise_()
+        anim(self, 380, 1.0, 0.0, lambda v: (setattr(self, "v", v), self.update()), self.deleteLater)
+    def paintEvent(self, e):
+        p = QPainter(self); p.setOpacity(self.v); p.drawPixmap(0, int(-18 * (1 - self.v)), self.picture)

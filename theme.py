@@ -8,12 +8,12 @@ def glass():
     return bool(QApplication.instance().property("glass"))
 
 # start height, two curve controls, end height (fractions of the window), left colour, right colour
-WAVES = (((.40, .05, .75, .55), "#b4565a", "#6a5aa6"),
-         ((1.05, .75, .05, .02), "#2f7fe0", "#0b2f9e"),
-         ((1.02, .55, .70, .20), "#0a3fc0", "#3f8ff0"),
-         ((.46, .55, .92, .64), "#2f5d3c", "#6d5a92"),
-         ((.70, .50, 1.00, .78), "#3f6e38", "#2c5a4c"),
-         ((.90, .74, 1.04, .88), "#7f9a3e", "#3d6e36"))
+WAVES = (((.40, .05, .75, .55), "#3d2c36", "#2c2b45"),
+         ((1.05, .75, .05, .02), "#1f3354", "#151f3d"),
+         ((1.02, .55, .70, .20), "#17264a", "#263a5c"),
+         ((.46, .55, .92, .64), "#1e2e2a", "#2b273d"),
+         ((.70, .50, 1.00, .78), "#202e27", "#1a2a2c"),
+         ((.90, .74, 1.04, .88), "#31372a", "#1f2d26"))
 
 def wave(w, h, y0, c1, c2, y1):
     path = QPainterPath(QPointF(-5, h * y0))
@@ -25,7 +25,7 @@ def paint_waves(q, w, h):
     soft = QImage(max(1, w // 5), max(1, h // 5), QImage.Format.Format_ARGB32_Premultiplied)
     s = QPainter(soft); s.setRenderHint(QPainter.RenderHint.Antialiasing); sw, sh = soft.width(), soft.height()
     sky = QLinearGradient(0, 0, sw, sh * .35)
-    for at, color in ((0, "#b9a981"), (.32, "#a86a72"), (.62, "#5b62a8"), (1, "#2c55b0")):
+    for at, color in ((0, "#35332f"), (.32, "#322a34"), (.62, "#232842"), (1, "#182644")):
         sky.setColorAt(at, QColor(color))
     s.fillRect(soft.rect(), sky); s.setPen(Qt.PenStyle.NoPen)
     for shape, left, right in WAVES:
@@ -36,9 +36,9 @@ def paint_waves(q, w, h):
     q.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
     q.drawImage(QRect(0, 0, w, h), soft); q.setBrush(Qt.BrushStyle.NoBrush)
     for shape, _, _ in WAVES:
-        for width, alpha in ((22, 10), (8, 18), (1.5, 85)):
+        for width, alpha in ((22, 4), (8, 7), (1.5, 30)):
             q.setPen(QPen(QColor(255, 255, 255, alpha), width)); q.drawPath(wave(w, h, *shape))
-    q.fillRect(0, 0, w, h, QColor(5, 12, 40, 55))  # keeps white outlines and text readable
+    q.fillRect(0, 0, w, h, QColor(4, 6, 16, 45))  # keeps white outlines and text readable
 
 class Backdrop(QWidget):
     """Black in the dark theme. Painted once per size, so it costs nothing while gaming."""
@@ -63,8 +63,8 @@ class Wipe(QWidget):
     def __init__(self, win, before, centre):
         super().__init__(win); self.before, self.centre, self.r = before, QPointF(centre), 0.0
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents); self.resize(win.size()); self.show(); self.raise_()
-        a = QVariantAnimation(self); a.setDuration(850); a.setStartValue(0.0); a.setEndValue(float(win.width() + win.height()))
-        a.setEasingCurve(QEasingCurve.Type.InOutCubic); a.valueChanged.connect(lambda v: (setattr(self, "r", v), self.update()))
+        a = QVariantAnimation(self); a.setDuration(1150); a.setStartValue(0.0); a.setEndValue(float(win.width() + win.height()))
+        a.setEasingCurve(QEasingCurve.Type.InOutQuart); a.valueChanged.connect(lambda v: (setattr(self, "r", v), self.update()))
         a.finished.connect(self.deleteLater); a.start()
     def paintEvent(self, e):
         p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -96,5 +96,28 @@ QCheckBox::indicator{{width:38px;height:20px;border-radius:10px;background:rgba(
 QComboBox::drop-down{{border:none;background:transparent;width:26px}}
 QScrollArea{{border:none}} QScrollBar:vertical{{width:8px;background:transparent}} QScrollBar::handle:vertical{{background:{edge};border-radius:4px;min-height:40px}}
 QScrollBar::add-line,QScrollBar::sub-line{{height:0}} QComboBox QAbstractItemView{{background:#323c66;selection-background-color:{b}}}
+QSlider:horizontal{{min-height:32px}}
 QSlider::groove:horizontal{{height:8px;background:rgba(255,255,255,45);border-radius:4px}} QSlider::sub-page:horizontal{{background:{ice};border-radius:4px}}
-QSlider::handle:horizontal{{background:rgba(255,255,255,230);border:1px solid #fff;width:24px;margin:-6px 0;border-radius:10px}}"""
+QSlider::handle:horizontal{{background:rgba(255,255,255,230);border:1px solid #fff;width:34px;margin:-7px 0;border-radius:10px}}"""
+
+def paint_slider(s):
+    """A liquid glass slider: the lens swells while held and glides to new values."""
+    w, h, span = s.width(), s.height(), max(1, s.maximum() - s.minimum())
+    goal = (s.value() - s.minimum()) / span; shown = getattr(s, "_shown", goal); held = getattr(s, "_held", 0.0)
+    shown += (goal - shown) * .28; held += ((1.0 if s.isSliderDown() else 0.0) - held) * .2
+    s._shown, s._held = shown, held
+    if abs(goal - shown) > .001 or abs(held - s.isSliderDown()) > .01:
+        QTimer.singleShot(16, s.update)
+    p = QPainter(s); p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    x, mid = 20 + (w - 40) * shown, h / 2
+    track = QRectF(6, mid - 4, w - 12, 8)
+    p.setPen(QPen(QColor(255, 255, 255, 70), 1)); p.setBrush(QColor(0, 0, 0, 70)); p.drawRoundedRect(track, 4, 4)
+    p.setPen(Qt.PenStyle.NoPen); p.setBrush(QColor(205, 225, 255, 170)); p.drawRoundedRect(QRectF(6, mid - 4, x - 6, 8), 4, 4)
+    bw, bh = 34 + 8 * held, min(h - 2, 20 + 6 * held)
+    lens = QRectF(x - bw / 2, mid - bh / 2, bw, bh)
+    g = QLinearGradient(lens.topLeft(), lens.bottomLeft())
+    for at, alpha in ((0, 190 - int(90 * held)), (.45, 55), (1, 120 - int(50 * held))):
+        g.setColorAt(at, QColor(255, 255, 255, alpha))
+    p.setBrush(g); p.setPen(QPen(QColor(255, 255, 255, 235), 1.2)); p.drawRoundedRect(lens, bh / 2, bh / 2)
+    p.setPen(QPen(QColor(255, 255, 255, 200), 1.4, cap=Qt.PenCapStyle.RoundCap))
+    p.drawLine(QPointF(lens.left() + bh / 2, lens.top() + 3), QPointF(lens.right() - bh / 2, lens.top() + 3))
