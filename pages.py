@@ -170,7 +170,7 @@ class Header(QFrame):
             c.setAlpha(35 + i * 37 % 90); p.setPen(c); f.setPixelSize(16 + i * 13 % 34); p.setFont(f)
             x = self.width() * (.35 + (i * .173 % .65)); y = (i * 47 - self.t * (8 + i % 5 * 4)) % 190 - 10
             p.drawText(QPointF(x, y), self.symbol)
-        p.setPen(QColor("#fff")); f.setBold(True); f.setPixelSize(32); p.setFont(f); p.drawText(26, 68, f"{self.symbol}  {self.title}")
+        p.setPen(QColor("#1f2740" if theme.glass() else "#fff")); f.setBold(True); f.setPixelSize(32); p.setFont(f); p.drawText(26, 68, f"{self.symbol}  {self.title}")
         f.setBold(False); f.setPixelSize(15); p.setFont(f); p.drawText(28, 104, self.sub)
 
 def thumb(path, w, h):

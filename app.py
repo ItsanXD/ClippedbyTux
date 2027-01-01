@@ -9,7 +9,7 @@ import core, hotkey, extras, shutil, json, ui, i18n, theme, fx, pages, time
 cfg = None
 def get(k, d):
     if k == "raw_c2": return cfg.value("c2", d)
-    if k in ("c1", "c2") and cfg.value("glass", False, bool): return "#ffffff" if k == "c1" else "#bcd8ff"
+    if k in ("c1", "c2") and cfg.value("glass", False, bool): return "#ffffff" if k == "c1" else "#8499cc"
     return cfg.value(k, d, type(d))
 
 def apply_theme():
@@ -129,7 +129,7 @@ class Window(QMainWindow):
         self.stack = QStackedWidget(); main.addWidget(self.stack)
         brand = QHBoxLayout(); side.addLayout(brand); mark = QLabel()
         mark.setPixmap(QPixmap(os.path.join(os.path.dirname(__file__), "mark.png")).scaled(38, 38, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
-        brand.addWidget(mark); brand.addWidget(QLabel("ClippedbyTux", objectName="title"), 1)
+        self.mark, self.mark_art = mark, mark.pixmap().copy(); brand.addWidget(mark); brand.addWidget(QLabel("ClippedbyTux", objectName="title"), 1)
         self.nav, self.lists = [], []
         for i, name in enumerate((T("▶  My Clips"), T("★  Favorites"), T("🗀  Folders"), T("●  Profile"), T("⚙  Settings"))):
             b = button(name, lambda i=i: self.show_page(i), "nav"); b.setCheckable(True); b.setFixedWidth(170)
@@ -248,6 +248,10 @@ class Window(QMainWindow):
             fx.Switch(self, before, area, fx.blocks(self, area), 1 if i >= old else -1)
         QTimer.singleShot(0, lambda: self.slide(self.nav[i]))
     def slide(self, b):
+        art = self.mark_art.copy()  # the white silhouette turns dark on the pale theme
+        if theme.glass():
+            paint = QPainter(art); paint.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn); paint.fillRect(art.rect(), QColor("#1f2740")); paint.end()
+        self.mark.setPixmap(art)
         soft = theme.glass(); self.line.setVisible(not soft)
         self.bar.setObjectName("lens" if soft else "")
         self.bar.setStyleSheet("background:transparent;border:none" if soft else f"background:{get('c1', '#00ff66')};border-radius:2px")

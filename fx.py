@@ -55,7 +55,14 @@ class Effects(QObject):
             elif name in ("stat", "section"):
                 theme.glass_pane(o, 16, 12)
         if kind == QEvent.Type.Show and isinstance(o, QScrollArea) and not getattr(o, "_repaints", False):
-            o._repaints = True; o.verticalScrollBar().valueChanged.connect(o.viewport().update)
+            o._repaints = True; bar = o.verticalScrollBar(); bar._last = bar.value()
+            def scrolled(v, bar=bar, area=o):
+                delta, bar._last = v - bar._last, v
+                if theme.glass(): theme.kick(area.viewport(), delta)
+                area.viewport().update()
+            bar.valueChanged.connect(scrolled)
+        if kind == QEvent.Type.Paint and isinstance(o, QCheckBox) and theme.glass():
+            theme.paint_toggle(o); return True
         if kind == QEvent.Type.Paint and isinstance(o, QSlider) and theme.glass():
             theme.paint_slider(o); return True
         if kind == QEvent.Type.Wheel and isinstance(o, (QSlider, QComboBox)):
