@@ -175,6 +175,9 @@ class Window(QMainWindow):
         self.name = QLineEdit(get("name", "Tux")); f.addRow(T("Voice name"), self.name)
         f.addRow("", button(T("Apply name and test"), self.rename))
         f.addRow(T("Voice training"), button(T("Record 5 samples"), lambda: self.train(5)))
+        chat = QCheckBox(T("Let people in voice chat make clips")); chat.setChecked(get("chat", False))
+        chat.toggled.connect(lambda v: cfg.setValue("chat", v)); f.addRow("", chat)
+        self.chat_state = QLabel(objectName="hint", wordWrap=True); f.addRow("", self.chat_state)
         f = card(T("🎚  Audio mix"), T("Volume of each source in your saved clips."))
         self.vol = []
         for key, label in (("v_voice", T("Voice Chat Volume")), ("v_game", T("Ingame Volume")), ("v_mic", T("Microphone Volume"))):
@@ -195,10 +198,16 @@ class Window(QMainWindow):
         self.folder = button(get("folder", os.path.expanduser("~/Videos/Clips")), self.pick); f.addRow(T("Folder"), self.folder)
         f.addRow("", button(T("Replay tour"), self.tour))
 
+    def chat_tick(self):
+        on = get("chat", False)
+        self.chat.config = (on, get("name", "Tux"), get("app", "WEBRTC VoiceEngine"))
+        state = self.chat.error or T("Listening to voice chat" if self.chat.procs else "Waiting for the voice chat app")
+        self.chat_state.setText(state if on else "")
     def language(self, code):
         cfg.setValue("lang", code); cfg.sync()
         if self.rec: self.rec.stop()
         if self.stop_voice: self.stop_voice()
+        self.chat.stop()
         os.execv(sys.executable, [sys.executable, *sys.argv])  # restart so every label is rebuilt
     def color(self, key, default):
         c = QColorDialog.getColor(QColor(get(key, default)), self)
@@ -286,7 +295,9 @@ class Window(QMainWindow):
         box.addWidget(button(T("Delete"), d.accept, "big")); box.addWidget(button("Keep it", d.reject))
         return d.exec()
     def say(self, text):
-        if text == "heard": return self.clip()
+        if text == "heard":  # your mic and the chat may both hear the same phrase
+            if time.monotonic() - getattr(self, "voice_at", 0) < 5: return
+            self.voice_at = time.monotonic(); return self.clip()
         self.status.setText(text); self.tray.showMessage("ClippedbyTux", text); self.refresh()
     def bind(self):
         try:
@@ -395,9 +406,12 @@ def main():
     server.newConnection.connect(incoming); w.show()
     if not get("user", ""): w.profile()
     w.record(); w.bind(); w.voice()
+    w.chat = core.ChatListener(lambda: w.msg.emit("heard"))
+    ticker = QTimer(); ticker.timeout.connect(w.chat_tick); ticker.start(1000)
     if not get("toured", False): w.tour()
     app.exec()
     if w.rec: w.rec.stop()
     if w.stop_voice: w.stop_voice()
+    w.chat.stop()
 
 if __name__ == "__main__": main()

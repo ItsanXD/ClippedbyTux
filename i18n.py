@@ -75,6 +75,9 @@ Skip|Überspringen|Пропустить|Pomiń|Omitir
 Saving…|Speichern…|Сохранение…|Zapisywanie…|Guardando…
 Clip saved|Clip gespeichert|Клип сохранён|Klip zapisany|Clip guardado
 Clip failed|Clip fehlgeschlagen|Не удалось сохранить клип|Nie udało się zapisać|Error al guardar
+Let people in voice chat make clips|Freunde im Sprachchat dürfen clippen|Участники голосового чата могут сохранять клипы|Osoby na czacie głosowym mogą robić klipy|Permitir que el chat de voz cree clips
+Listening to voice chat|Hört den Sprachchat|Слушаю голосовой чат|Nasłuchuję czatu głosowego|Escuchando el chat de voz
+Waiting for the voice chat app|Warte auf die Sprachchat-App|Жду приложение голосового чата|Czekam na aplikację czatu|Esperando la app de chat de voz
 """
 TOUR = {
 "My Clips: your saved clips. Hover one to reveal ☆.": "Deine gespeicherten Clips. Für ☆ mit der Maus darüberfahren.|Ваши клипы. Наведите курсор, чтобы увидеть ☆.|Twoje klipy. Najedź kursorem, aby zobaczyć ☆.|Tus clips. Pasa el ratón para ver ☆.",

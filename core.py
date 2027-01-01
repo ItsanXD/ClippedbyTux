@@ -128,3 +128,68 @@ def listen(name, heard, failed, mic="", extra=()):
             failed("Microphone unavailable: voice activation stopped")
     threading.Thread(target=work, daemon=True).start()
     return p.terminate
+
+def chat_streams(app):
+    """Playback streams belonging to the voice chat app, and nothing else."""
+    out = subprocess.run(["pactl", "-f", "json", "list", "sink-inputs"], capture_output=True,
+                         env={**os.environ, "LC_ALL": "C.UTF-8"}).stdout
+    try:
+        items = json.loads(out or b"[]")
+    except ValueError:
+        return set()
+    return {i["index"] for i in items if app.lower() in (i["properties"].get("application.name", "").lower(),
+            i["properties"].get("application.process.binary", "").lower())}
+
+def vosk_factory():
+    cache = []
+    def make(phrase):
+        from vosk import Model, KaldiRecognizer, SetLogLevel
+        SetLogLevel(-1)
+        if not cache:
+            cache.append(Model(str(DATA / "model")))
+        return KaldiRecognizer(cache[0], 16000, json.dumps([phrase, "[unk]"]))
+    return make
+
+class ChatListener:
+    """Hears 'NAME clip that' from other people: one recognizer per voice chat stream."""
+    def __init__(self, heard, make=None):
+        self.heard, self.make, self.config = heard, make or vosk_factory(), (False, "", "")
+        self.procs, self.error, self.done = {}, "", threading.Event()
+        self.thread = threading.Thread(target=self.watch, daemon=True)
+        self.thread.start()
+
+    def watch(self):
+        used = None
+        while not self.done.wait(1):
+            try:
+                on, name, app = self.config
+                wanted = chat_streams(app) if on else set()
+                for index in list(self.procs):
+                    if index not in wanted or used != (name, app) or self.procs[index].poll() is not None:
+                        self.procs.pop(index).kill()
+                used = (name, app)
+                for index in wanted - set(self.procs):
+                    phrase = f"{name.lower().strip()} clip that"
+                    rec = self.make(phrase)
+                    p = self.procs[index] = subprocess.Popen(["parec", "--raw", "--format=s16le", "--rate=16000",
+                        "--channels=1", "--latency-msec=100", f"--monitor-stream={index}"], stdout=subprocess.PIPE)
+                    threading.Thread(target=self.hear, args=(p, rec, phrase), daemon=True).start()
+                self.error = ""
+            except Exception as e:
+                self.error = str(e)
+        for p in self.procs.values():
+            p.kill()
+
+    def hear(self, p, rec, phrase):
+        last = 0.0
+        while data := p.stdout.read(4000):
+            done = rec.AcceptWaveform(data)
+            said = json.loads(rec.Result())["text"] if done else json.loads(rec.PartialResult())["partial"]
+            if matches(said, [phrase]) and time.monotonic() - last > 4:
+                last = time.monotonic()
+                rec.Reset()
+                self.heard()
+
+    def stop(self):
+        self.done.set()
+        self.thread.join(3)

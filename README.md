@@ -15,6 +15,7 @@ favorites and folders. Voice recognition runs offline on your PC.
 - Clips of 15, 30, 45 or 60 seconds, saved as MP4
 - Separate volumes for voice chat (Discord), game/desktop audio and microphone
 - Voice activation with your own name, plus voice samples to help it hear you
+- Optional: people in your voice chat can say the phrase too (off by default)
 - Global shortcut, set inside the app (default `Ctrl+Alt+C`)
 - Built-in player with rename, and adjustable app sound volume
 - List, grid and compact layouts, favorites, and folders with custom icons
