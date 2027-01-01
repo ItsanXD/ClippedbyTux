@@ -12,9 +12,37 @@ SOUNDS = {"click":    ([(520, .045)],                 7000, .003),
           "star":     ([(784, .06), (1047, .12)],     5500, .005),
           "done":     ([(660, .09), (880, .2)],       8000, .008)}
 
+GLASS = False
+#               tink pitch (Hz), ring seconds, how many
+TINKS = {"click": (2100, .16, 1), "nav": (1570, .22, 1), "star": (2640, .18, 2), "done": (1760, .45, 3)}
+
+def glass_wave(kind):
+    rnd, rate = random.Random(3), 44100
+    if kind == "whoosh":  # noise through a filter that opens and closes
+        low, out = 0.0, []
+        for i in range(int(rate * .8)):
+            env = math.sin(math.pi * i / (rate * .8))
+            low += (rnd.uniform(-1, 1) - low) * (.01 + .22 * env ** 2); out.append(low * env ** 1.5 * 26000)
+        return out
+    if kind == "settings":  # crisp mechanical click
+        return [(rnd.uniform(-1, 1) * .5 + math.sin(6.283 * 1900 * i / rate)) * 6500 * math.exp(-i / 110) for i in range(900)]
+    hz, ring, times = TINKS[kind]
+    out = [0.0] * int(rate * (ring + .07 * (times - 1)))
+    for k in range(times):
+        for i in range(int(rate * ring)):
+            t = i / rate
+            out[i + int(rate * .07 * k)] += sum(amp * math.sin(6.283 * hz * (1 + .19 * k) * m * t) * math.exp(-t * d / ring)
+                for m, amp, d in ((1, 1, 6), (2.32, .5, 9), (4.25, .25, 14))) * 4200 * min(1, i / 40)
+    return out
+
 def play(kind, volume=100):
     """Short soft tones, generated on first use."""
-    path = core.DATA / f"sound2_{kind}.wav"
+    glassy = GLASS or kind == "whoosh"
+    path = core.DATA / f"sound3_{'glass_' if glassy else ''}{kind}.wav"
+    if not path.exists() and glassy:
+        with wave.open(str(path), "wb") as w:
+            w.setparams((1, 2, 44100, 0, "NONE", ""))
+            w.writeframes(b"".join(struct.pack("<h", max(-32767, min(32767, int(v)))) for v in glass_wave(kind)))
     if not path.exists():
         notes, loud, attack = SOUNDS[kind]
         with wave.open(str(path), "wb") as w:

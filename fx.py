@@ -1,5 +1,6 @@
 """Animations. The banner only animates while the window is in front, to spare your games."""
 import math
+import theme
 from PyQt6.QtCore import *
 from PyQt6.QtGui import *
 from PyQt6.QtWidgets import *
@@ -13,9 +14,10 @@ def anim(owner, ms, start, end, step, done=None):
 class Cover(QWidget):
     """A sheet over a widget that fades away, so the content fades in."""
     def __init__(self, target, color="#000000"):
-        super().__init__(target); self.c = QColor(color)
-        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents); self.resize(target.size()); self.show(); self.raise_()
-        anim(self, 320, 255, 0, lambda v: (self.c.setAlpha(v), self.update()), self.deleteLater)
+        super().__init__(target); soft = theme.glass()
+        self.c = QColor("#ffffff" if soft else color)
+        self.c.setAlpha(45 if soft else 255); self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents); self.resize(target.size()); self.show(); self.raise_()
+        anim(self, 320, 45 if soft else 255, 0, lambda v: (self.c.setAlpha(v), self.update()), self.deleteLater)
     def paintEvent(self, e): QPainter(self).fillRect(self.rect(), self.c)
 
 class Hero(QFrame):
@@ -27,7 +29,7 @@ class Hero(QFrame):
     def paintEvent(self, e):
         p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1); path = QPainterPath(); path.addRoundedRect(r, 18, 18)
-        p.fillPath(path, QColor("#111113")); p.setClipPath(path); p.setPen(Qt.PenStyle.NoPen)
+        p.fillPath(path, QColor(255, 255, 255, 30) if theme.glass() else QColor("#111113")); p.setClipPath(path); p.setPen(Qt.PenStyle.NoPen)
         for k, key in enumerate(("c1", "c2")):
             c = QColor(self.get(key, ("#00ff66", "#00a843")[k])); c.setAlpha(65)
             x = r.width() * (.3 + .45*k + .18*math.sin(self.t*.6 + k*3)); y = r.height() * (.2 + .5*k)
@@ -36,7 +38,7 @@ class Hero(QFrame):
         for i in range(int(r.width() // 9)):
             h = 5 + 22 * abs(math.sin(i*.37 + self.t*2) * math.sin(i*.11 - self.t))
             p.drawRoundedRect(QRectF(i*9 + 3, r.bottom() - h, 4, h), 2, 2)
-        p.setClipping(False); p.setBrush(Qt.BrushStyle.NoBrush); p.setPen(QPen(QColor("#2c2c31"), 1)); p.drawPath(path)
+        p.setClipping(False); p.setBrush(Qt.BrushStyle.NoBrush); p.setPen(QPen(QColor(255, 255, 255, 85) if theme.glass() else QColor("#2c2c31"), 1)); p.drawPath(path)
 
 class Effects(QObject):
     """Hover glow on buttons, fade-in for popups, smooth wheel scrolling."""

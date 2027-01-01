@@ -4,12 +4,19 @@ from PyQt6.QtCore import *
 from PyQt6.QtGui import *
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import *
-import core, hotkey, extras, shutil, json, ui, i18n, fx, pages, time
+import core, hotkey, extras, shutil, json, ui, i18n, theme, fx, pages, time
 
 cfg = None
 def get(k, d): return cfg.value(k, d, type(d))
 
+def apply_theme():
+    on = get("glass", False)
+    extras.GLASS = on
+    QApplication.instance().setProperty("glass", on)
+    QApplication.instance().setStyleSheet(style())
+
 def style():
+    if get("glass", False): return theme.style(get("c1", "#00ff66"), get("c2", "#00a843"))
     a, b = get("c1", "#00ff66"), get("c2", "#00a843")
     g = f"qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 {a},stop:1 {b})"
     return f"""QWidget{{background:#000;color:#f4f4f5;font-size:14px}} QLabel,QCheckBox,#clear,#clear QWidget{{background:transparent}}
@@ -102,10 +109,10 @@ class Window(QMainWindow):
         core.DATA.mkdir(parents=True, exist_ok=True)
         self.db = core.DATA / "clips.db"; self.rec = self.stop_voice = None; self.busy = False
         self.sql("CREATE TABLE IF NOT EXISTS clips(path TEXT PRIMARY KEY, secs REAL, fav INT DEFAULT 0)", refresh=False)
-        root = QWidget(); self.setCentralWidget(root); row = QHBoxLayout(root)
+        root = theme.Backdrop(); self.setCentralWidget(root); row = QHBoxLayout(root)
         row.setContentsMargins(0, 0, 0, 0); row.setSpacing(0)
         self.side = QFrame(objectName="side"); side = QVBoxLayout(self.side); side.setContentsMargins(12, 18, 12, 14); side.setSpacing(6); row.addWidget(self.side)
-        line = QFrame(); line.setFixedWidth(1); line.setStyleSheet("background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #222226,stop:.5 #55555e,stop:1 #222226)"); row.addWidget(line)
+        line = self.line = QFrame(); line.setFixedWidth(1); line.setStyleSheet("background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #222226,stop:.5 #55555e,stop:1 #222226)"); row.addWidget(line)
         main = QVBoxLayout(); main.setContentsMargins(18, 14, 18, 14); main.setSpacing(14); row.addLayout(main, 1)
         top = QHBoxLayout(); main.addLayout(top); self.status = QLabel(); top.addWidget(self.status, 1)
         self.me = button("", lambda: self.show_page(3)); self.me.setLayoutDirection(Qt.LayoutDirection.RightToLeft); top.addWidget(self.me)
@@ -190,6 +197,7 @@ class Window(QMainWindow):
         level.valueChanged.connect(lambda v: (cfg.setValue("sfx", v), percent.setText(f"{v}%")))
         h = QHBoxLayout(); h.addWidget(level); h.addWidget(percent); f.addRow(T("App sound volume"), h)
         f = card(T("🎨  Appearance"), T("Make it yours."))
+        switch = QCheckBox(T("Liquid Glass theme")); switch.setChecked(get("glass", False)); switch.setProperty("quiet", True); switch.toggled.connect(lambda v: self.set_glass(v, switch)); f.addRow("", switch)
         f.addRow(T("Clip layout"), combo("layout", ["List", "Grid", "Compact"], "List", self.refresh))
         for key, default, label in (("c1", "#00ff66", T("Outline color")), ("c2", "#00a843", T("Gradient color"))):
             f.addRow(label, button(T("●  Choose color…"), lambda k=key, d=default: self.color(k, d), key))
@@ -209,6 +217,12 @@ class Window(QMainWindow):
         if self.stop_voice: self.stop_voice()
         self.chat.stop()
         os.execv(sys.executable, [sys.executable, *sys.argv])  # restart so every label is rebuilt
+    def set_glass(self, on, source):
+        before = self.grab()
+        centre = source.mapTo(self, QPoint(20, source.height() // 2))
+        cfg.setValue("glass", on); apply_theme(); self.slide(self.nav[self.stack.currentIndex()]); self.refresh()
+        theme.Wipe(self, before, centre)
+        if get("sounds", True): extras.play("whoosh", get("sfx", 100))
     def color(self, key, default):
         c = QColorDialog.getColor(QColor(get(key, default)), self)
         if c.isValid(): cfg.setValue(key, c.name()); QApplication.instance().setStyleSheet(style())
@@ -227,7 +241,7 @@ class Window(QMainWindow):
                 fx.anim(c, 260 + n*70, 0, c.sizeHint().height(), c.setMaximumHeight, lambda c=c: c.setMaximumHeight(16777215))
         QTimer.singleShot(0, lambda: self.slide(self.nav[i]))
     def slide(self, b):
-        self.bar.setStyleSheet(f"background:{get('c1', '#00ff66')};border-radius:2px"); self.bar.show(); self.bar.raise_()
+        self.bar.setStyleSheet(f"background:{get('c1', '#00ff66')};border-radius:2px"); self.bar.setVisible(not theme.glass()); self.bar.raise_(); self.line.setVisible(not theme.glass())
         end = QRect(2, b.y() + 8, 4, b.height() - 16)
         if self.bar.width() != 4: self.bar.setGeometry(end)
         fx.anim(self, 300, self.bar.geometry() if self.bar.width() == 4 else end, end, self.bar.setGeometry)
@@ -395,7 +409,7 @@ def main():
     name = f"cbt-{os.getuid()}"; sock = QLocalSocket(); sock.connectToServer(name)
     if sock.waitForConnected(300):
         sock.write(b"clip" if "--clip" in sys.argv else b"show"); sock.waitForBytesWritten(); return
-    app.setStyleSheet(style()); app.setDesktopFileName("clippedbytux"); app.setQuitOnLastWindowClosed(False)
+    apply_theme(); app.setDesktopFileName("clippedbytux"); app.setQuitOnLastWindowClosed(False)
     app.setWindowIcon(QIcon(os.path.join(os.path.dirname(__file__), "icon.png")))
     QLocalServer.removeServer(name); server = QLocalServer(); server.listen(name)
     clicks = Clicks(); app.installEventFilter(clicks); effects = fx.Effects(get); app.installEventFilter(effects)
