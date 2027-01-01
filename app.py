@@ -233,19 +233,36 @@ class Window(QMainWindow):
         d = QFileDialog.getExistingDirectory(self, "Clip folder", self.folder.text())
         if d: self.folder.setText(d); cfg.setValue("folder", d)
     def show_page(self, i):
+        old = self.stack.currentIndex()
         left = self.side.width() + 1
         area = QRect(left, 0, self.width() - left, self.height())
         before = self.grab(area) if self.isVisible() else None
         self.stack.setCurrentIndex(i); self.hero.setVisible(i < 2); self.opened = None
         for n, b in enumerate(self.nav): b.setChecked(n == i)
         self.refresh()
-        if before: fx.Dissolve(self, before, area)
+        if before and not self.findChild(Tour):
+            for leftover in self.findChildren(fx.Switch): leftover.hide(); leftover.deleteLater()
+            QApplication.processEvents()  # let the new page lay out before picturing it
+            fx.Switch(self, before, area, fx.blocks(self, area), 1 if i >= old else -1)
         QTimer.singleShot(0, lambda: self.slide(self.nav[i]))
     def slide(self, b):
-        self.bar.setStyleSheet(f"background:{get('c1', '#00ff66')};border-radius:2px"); self.bar.setVisible(not theme.glass()); self.bar.raise_(); self.line.setVisible(not theme.glass())
-        end = QRect(2, b.y() + 8, 4, b.height() - 16)
-        if self.bar.width() != 4: self.bar.setGeometry(end)
-        fx.anim(self, 300, self.bar.geometry() if self.bar.width() == 4 else end, end, self.bar.setGeometry)
+        soft = theme.glass(); self.line.setVisible(not soft)
+        self.bar.setStyleSheet("background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 rgba(255,255,255,170),stop:.4 rgba(255,255,255,55),stop:1 rgba(255,255,255,120));border:1px solid white;border-radius:18px"
+                               if soft else f"background:{get('c1', '#00ff66')};border-radius:2px")
+        end = b.geometry() if soft else QRect(2, b.y() + 8, 4, b.height() - 16)
+        start = self.bar.geometry() if self.bar.isVisible() and self.bar.width() == end.width() else end
+        self.bar.show(); self.bar.setGeometry(start); self.bar.lower() if soft else self.bar.raise_()
+        lead, trail = QEasingCurve(QEasingCurve.Type.OutQuint), QEasingCurve(QEasingCurve.Type.InOutCubic)
+        down = end.y() > start.y()
+        def step(t):
+            a, z = lead.valueForProgress(t), trail.valueForProgress(t)
+            top = start.top() + (end.top() - start.top()) * (z if down else a)
+            low = start.bottom() + (end.bottom() - start.bottom()) * (a if down else z)
+            self.bar.setGeometry(end.x(), round(top), end.width(), round(low - top) + 1)
+        if getattr(self, "gliding", None):
+            try: self.gliding.stop()
+            except RuntimeError: pass
+        self.gliding = fx.run(self, 520, step)
     def sql(self, q, args=(), refresh=True):
         con = sqlite3.connect(self.db)
         with con: rows = con.execute(q, args).fetchall()

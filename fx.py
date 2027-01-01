@@ -29,7 +29,7 @@ class Hero(QFrame):
     def paintEvent(self, e):
         p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1); path = QPainterPath(); path.addRoundedRect(r, 18, 18)
-        p.fillPath(path, QColor(255, 255, 255, 30) if theme.glass() else QColor("#111113")); p.setClipPath(path); p.setPen(Qt.PenStyle.NoPen)
+        p.fillPath(path, QColor(40, 80, 150, 95) if theme.glass() else QColor("#111113")); p.setClipPath(path); p.setPen(Qt.PenStyle.NoPen)
         for k, key in enumerate(("c1", "c2")):
             c = QColor(self.get(key, ("#00ff66", "#00a843")[k])); c.setAlpha(65)
             x = r.width() * (.3 + .45*k + .18*math.sin(self.t*.6 + k*3)); y = r.height() * (.2 + .5*k)
@@ -81,3 +81,45 @@ class Dissolve(QWidget):
         anim(self, 380, 1.0, 0.0, lambda v: (setattr(self, "v", v), self.update()), self.deleteLater)
     def paintEvent(self, e):
         p = QPainter(self); p.setOpacity(self.v); p.drawPixmap(0, int(-18 * (1 - self.v)), self.picture)
+
+def run(owner, ms, step, done=None):
+    """Plain 0..1 progress; callers shape it themselves."""
+    a = QVariantAnimation(owner); a.setDuration(ms); a.setStartValue(0.0); a.setEndValue(1.0); a.valueChanged.connect(step)
+    if done: a.finished.connect(done)
+    a.start(QAbstractAnimation.DeletionPolicy.DeleteWhenStopped); return a
+
+class Switch(QWidget):
+    """Page change: the old page sinks back while the new blocks spring in one after another."""
+    def __init__(self, win, before, area, blocks, direction):
+        super().__init__(win); self.win, self.before, self.area, self.blocks, self.dir, self.t = win, before, area, blocks, direction, 0.0
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents); self.setGeometry(area); self.show(); self.raise_()
+        run(self, 720, lambda v: (setattr(self, "t", v), self.update()), self.deleteLater)
+    def piece(self, p, pix, at, dy, scale, opacity):
+        p.save(); p.setOpacity(opacity); c = QPointF(at.center()); p.translate(c.x(), c.y() + dy); p.scale(scale, scale)
+        r = QRectF(-at.width() / 2, -at.height() / 2, at.width(), at.height())
+        path = QPainterPath(); path.addRoundedRect(r, 20, 20); p.setClipPath(path); p.drawPixmap(r.topLeft(), pix); p.restore()
+    def paintEvent(self, e):
+        p = QPainter(self); p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
+        back = getattr(self.win.centralWidget(), "cache", None)
+        if theme.glass() and back: p.drawPixmap(-self.area.x(), -self.area.y(), back)
+        else: p.fillRect(self.rect(), QColor("#000"))
+        out = min(1.0, self.t / .32)
+        if out < 1: self.piece(p, self.before, self.rect(), -50 * self.dir * out * out, 1 - .05 * out, 1 - out)
+        for n, (pix, at) in enumerate(self.blocks):
+            x = max(0.0, min(1.0, (self.t - .12 - min(n, 6) * .055) / .52))
+            ease = 1 + 2.3 * (x - 1) ** 3 + 1.3 * (x - 1) ** 2  # slight overshoot
+            if x > 0: self.piece(p, pix, at, 70 * self.dir * (1 - ease), .92 + .08 * ease, min(1.0, x * 2))
+
+def blocks(win, area):
+    """Pictures of the things on the new page, as they will look once settled."""
+    page = win.stack.currentWidget()
+    inner = page.widget() if isinstance(page, QScrollArea) else page
+    found = [win.hero] + inner.findChildren(QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly)
+    view = QRect(win.stack.mapTo(win, QPoint()), win.stack.size()).united(
+        QRect(win.hero.mapTo(win, QPoint()), win.hero.size()) if win.hero.isVisible() else QRect())
+    out = [(win.grab(QRect(area.x(), 0, area.width(), 70)), QRect(0, 0, area.width(), 70))]
+    for w in found:
+        r = QRect(w.mapTo(win, QPoint()), w.size()).intersected(view)
+        if w.isVisible() and r.width() > 20 and r.height() > 20:
+            out.append((win.grab(r), r.translated(-area.x(), -area.y())))
+    return out

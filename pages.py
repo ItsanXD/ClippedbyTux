@@ -164,7 +164,7 @@ class Header(QFrame):
         p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
         path = QPainterPath(); path.addRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 18, 18)
         c = QColor(self.get("c2", "#00a843")); g = QLinearGradient(0, 0, self.width(), 0); c.setAlpha(130); g.setColorAt(0, c); g.setColorAt(1, QColor("#111114"))
-        p.fillPath(path, QColor(255, 255, 255, 35) if theme.glass() else QColor("#111114")); p.fillPath(path, g); p.setClipPath(path)
+        p.fillPath(path, QColor(40, 80, 150, 95) if theme.glass() else QColor("#111114")); p.fillPath(path, g); p.setClipPath(path)
         c = QColor(self.get("c1", "#00ff66")); f = p.font()
         for i in range(14):
             c.setAlpha(35 + i * 37 % 90); p.setPen(c); f.setPixelSize(16 + i * 13 % 34); p.setFont(f)
