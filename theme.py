@@ -8,18 +8,15 @@ def glass():
     return bool(QApplication.instance().property("glass"))
 
 # start height, two curve controls, end height (fractions of the window), left colour, right colour
-SHARP = BLUR = None
+SCENE = None
+PAD = 90
 
-def blurred(pix):
-    """Halve step by step, then double step by step: a single big jump leaves blocks."""
+def blurred(pix, halvings):
     smooth, any_ = Qt.TransformationMode.SmoothTransformation, Qt.AspectRatioMode.IgnoreAspectRatio
-    sizes, img = [], pix
-    for _ in range(4):
-        sizes.append(img.size())
-        img = img.scaled(max(1, img.width() // 2), max(1, img.height() // 2), any_, smooth)
-    for size in reversed(sizes):
-        img = img.scaled(size, any_, smooth)
-    return img
+    img = pix
+    for _ in range(halvings):
+        img = img.scaled(img.width() // 2, img.height() // 2, any_, smooth)
+    return img.scaled(pix.size(), any_, smooth)
 
 def paint_sky(q, w, h):
     """Pearl gradient with bundles of fine flowing lines and one gold thread."""
@@ -66,13 +63,25 @@ def kick(view, delta):
 
 def glass_pane(o, radius, lift=0):
     """A clear slab: soft shadow, bending rim, and a glint that slides as it moves."""
-    if BLUR is None: return
+    if SCENE is None: return
     win = o.window(); corner = o.mapTo(win, QPoint()); energy = round(ENERGY * 12) / 12
-    key = (o.width(), o.height(), corner.x(), corner.y(), radius, lift, energy, DIRECTION if energy else 0, BLUR.cacheKey())
+    key = (o.width(), o.height(), corner.x(), corner.y(), radius, lift, energy, DIRECTION if energy else 0, SCENE.cacheKey())
     if getattr(o, "_key", None) != key:
         o._key, o._pane = key, QPixmap(o.size()); o._pane.fill(Qt.GlobalColor.transparent)
         render_pane(o._pane, o, win, QRectF(QRect(corner, o.size())), radius, lift)
     QPainter(o).drawPixmap(0, 0, o._pane)
+
+def bend(size, rim, pull):
+    """Grid lines along one axis as (where drawn, where sampled). The rim squeezes in what lies outside."""
+    near = [(rim * i / 3, rim * i / 3 - pull * (1 - i / 3) ** 2) for i in range(4)]
+    return near + [(size - a, size - b) for a, b in reversed(near)]
+
+def refract(p, r, at, rim, pull, lag=0.0):
+    xs, ys = bend(r.width(), rim, pull), bend(r.height(), rim, pull)
+    for (x0, u0), (x1, u1) in zip(xs, xs[1:]):
+        for (y0, v0), (y1, v1) in zip(ys, ys[1:]):
+            p.drawPixmap(QRectF(r.x() + x0, r.y() + y0, x1 - x0 + .6, y1 - y0 + .6), SCENE,
+                         QRectF(at.x() + PAD + u0, at.y() + PAD + v0 + lag, u1 - u0, v1 - v0))
 
 def render_pane(target, o, win, at, radius, lift):
     p = QPainter(target); p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -80,19 +89,15 @@ def render_pane(target, o, win, at, radius, lift):
     r = QRectF(o.rect()).adjusted(3 + squish, 2, -3 - squish, -5); radius = min(radius, r.height() / 2)
     def rounded(d):
         path = QPainterPath(); path.addRoundedRect(r.adjusted(d, d, -d, -d), max(2, radius - d), max(2, radius - d)); return path
-    p.setPen(Qt.PenStyle.NoPen)
-    for spread, alpha in ((2, 22),):
-        p.setBrush(QColor(48, 60, 100, alpha)); p.drawRoundedRect(r.adjusted(-spread, -spread + 3, spread, spread + 2), radius + spread, radius + spread)
-    shape = rounded(0); origin = QPointF(-at.x(), -at.y())
-    def scene(pix, grow, lag):  # the backdrop as a brush: far cheaper than clipping to a path
-        brush = QBrush(pix); fx, fy = 1 - 2 * grow / max(60, r.width()), 1 - 2 * grow / max(30, r.height())
-        c = r.center(); t = QTransform().translate(c.x(), c.y()).scale(fx, fy).translate(-c.x(), -c.y())
-        brush.setTransform(QTransform.fromTranslate(origin.x(), origin.y() + lag) * t); return brush
-    p.setBrush(scene(BLUR, 0, 10 * ENERGY * DIRECTION)); p.drawPath(shape)
-    rim = max(5.0, min(16.0, r.height() * .2))
-    p.setBrush(Qt.BrushStyle.NoBrush); p.setPen(QPen(scene(SHARP, rim * (1 + 1.6 * ENERGY), 18 * ENERGY * DIRECTION), rim))
-    p.drawPath(rounded(rim / 2))
-    p.setPen(Qt.PenStyle.NoPen); p.setBrush(QColor(255, 255, 255, lift)); lift and p.drawPath(shape)
+    shape = rounded(0); rim = max(6.0, min(20.0, r.height() * .32, r.width() * .32))
+    refract(p, r, at.translated(r.x(), r.y()), rim, rim * (1.3 + 1.5 * ENERGY), -18 * ENERGY * DIRECTION)
+    outside = QPainterPath(); outside.addRect(QRectF(o.rect()))
+    p.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationOut)  # trim to the rounded shape
+    p.fillPath(outside.subtracted(shape), QColor(0, 0, 0))
+    p.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationOver)  # shadow goes behind
+    p.setPen(Qt.PenStyle.NoPen); p.setBrush(QColor(48, 60, 100, 26)); p.drawRoundedRect(r.adjusted(-2, 1, 2, 4), radius + 2, radius + 2)
+    p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+    p.setBrush(QColor(255, 255, 255, 30 + lift)); p.drawPath(shape)
     phase = (at.center().y() / max(1, win.height()) * 1.7) % 1.4 - .2  # the glint follows scrolling
     stops = [(at_, alpha) for at_, alpha in ((phase - .14, 0), (phase, 55 + int(70 * ENERGY)), (phase + .14, 0)) if 0 <= at_ <= 1]
     if r.height() > 40 and any(alpha for _, alpha in stops):  # an empty gradient would paint black to white
@@ -131,12 +136,12 @@ class Backdrop(QWidget):
     def paintEvent(self, e):
         p = QPainter(self)
         if not glass(): return p.fillRect(self.rect(), QColor("#000"))
+        global SCENE
         if not self.cache or self.cache.size() != self.size():
-            self.cache = QPixmap(self.size()); q = QPainter(self.cache); w, h = self.width(), self.height()
-            paint_sky(q, w, h)
-            q.end(); global SHARP, BLUR; SHARP, BLUR = self.cache.copy(), blurred(self.cache)
-            for layer in (SHARP, BLUR):  # bake the glass tint in, so each pane paints one layer less
-                q = QPainter(layer); q.fillRect(layer.rect(), QColor(255, 255, 255, 38)); q.end()
+            wide = QPixmap(self.width() + 2 * PAD, self.height() + 2 * PAD); q = QPainter(wide)
+            paint_sky(q, wide.width(), wide.height()); q.end()
+            self.cache = wide.copy(PAD, PAD, self.width(), self.height())
+            SCENE = blurred(wide, 1)  # barely softened: clear glass, not frosted
         p.drawPixmap(0, 0, self.cache)
 
 class Wipe(QWidget):
@@ -179,6 +184,22 @@ QSlider:horizontal{{min-height:32px}}
 QSlider::groove:horizontal{{height:8px;background:rgba(255,255,255,45);border-radius:4px}} QSlider::sub-page:horizontal{{background:{ice};border-radius:4px}}
 QSlider::handle:horizontal{{background:rgba(255,255,255,230);border:1px solid #fff;width:34px;margin:-7px 0;border-radius:10px}}"""
 
+def lens(p, widget, r, under):
+    ratio = widget.devicePixelRatioF(); pix = QPixmap((r.size() * ratio).toSize()); pix.setDevicePixelRatio(ratio)
+    pix.fill(Qt.GlobalColor.transparent); q = QPainter(pix); q.setRenderHint(QPainter.RenderHint.Antialiasing)
+    box = QRectF(0, 0, r.width(), r.height()); at = QRectF(QPointF(widget.mapTo(widget.window(), QPoint())) + r.topLeft(), r.size())
+    if SCENE is not None: refract(q, box, at, r.height() * .34, r.height() * .55)
+    q.translate(box.center()); q.scale(1.18, 1.5); q.translate(-r.center()); under(q); q.resetTransform()
+    shape = QPainterPath(); shape.addRoundedRect(box.adjusted(.7, .7, -.7, -.7), r.height() / 2, r.height() / 2)
+    outside = QPainterPath(); outside.addRect(box)
+    q.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationOut); q.fillPath(outside.subtracted(shape), QColor(0, 0, 0))
+    q.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+    shine = QLinearGradient(box.topLeft(), box.bottomLeft())
+    for stop, alpha in ((0, 190), (.35, 20), (.7, 0), (1, 130)):
+        shine.setColorAt(stop, QColor(255, 255, 255, alpha))
+    q.fillPath(shape, shine); q.strokePath(shape, QPen(QColor(70, 85, 130, 130), 1.2)); q.end()
+    p.drawPixmap(r.topLeft(), pix)
+
 def paint_slider(s):
     """A liquid glass slider: the lens swells while held and glides to new values."""
     w, h, span = s.width(), s.height(), max(1, s.maximum() - s.minimum())
@@ -189,17 +210,12 @@ def paint_slider(s):
         QTimer.singleShot(16, s.update)
     p = QPainter(s); p.setRenderHint(QPainter.RenderHint.Antialiasing)
     x, mid = 20 + (w - 40) * shown, h / 2
-    track = QRectF(6, mid - 4, w - 12, 8)
-    p.setPen(QPen(QColor(255, 255, 255, 220), 1)); p.setBrush(QColor(90, 105, 150, 80)); p.drawRoundedRect(track, 4, 4)
-    p.setPen(Qt.PenStyle.NoPen); p.setBrush(QColor(86, 128, 214, 220)); p.drawRoundedRect(QRectF(6, mid - 4, x - 6, 8), 4, 4)
-    bw, bh = 36 + 14 * held, min(h - 2, 22 + 9 * held)
-    lens = QRectF(x - bw / 2, mid - bh / 2, bw, bh)
-    g = QLinearGradient(lens.topLeft(), lens.bottomLeft())
-    for at, alpha in ((0, 190 - int(90 * held)), (.45, 55), (1, 120 - int(50 * held))):
-        g.setColorAt(at, QColor(255, 255, 255, alpha))
-    p.setBrush(g); p.setPen(QPen(QColor(90, 105, 150, 120), 1.2)); p.drawRoundedRect(lens, bh / 2, bh / 2)
-    p.setPen(QPen(QColor(255, 255, 255, 200), 1.4, cap=Qt.PenCapStyle.RoundCap))
-    p.drawLine(QPointF(lens.left() + bh / 2, lens.top() + 3), QPointF(lens.right() - bh / 2, lens.top() + 3))
+    def track(q):
+        q.setPen(QPen(QColor(255, 255, 255, 200), 1)); q.setBrush(QColor(90, 105, 150, 55)); q.drawRoundedRect(QRectF(6, mid - 4, w - 12, 8), 4, 4)
+        q.setPen(Qt.PenStyle.NoPen); q.setBrush(QColor(86, 128, 214, 150)); q.drawRoundedRect(QRectF(6, mid - 4, x - 6, 8), 4, 4)
+    track(p)
+    bw, bh = 40 + 14 * held, min(h - 1, 24 + 8 * held)
+    lens(p, s, QRectF(x - bw / 2, mid - bh / 2, bw, bh), track)
 
 def paint_toggle(c):
     """A switch whose clear lens knob swells as it travels."""
@@ -208,12 +224,11 @@ def paint_toggle(c):
     moving = min(1.0, 4 * at * (1 - at)); p = QPainter(c); p.setRenderHint(QPainter.RenderHint.Antialiasing)
     mid = c.height() / 2; p.setPen(Qt.PenStyle.NoPen)
     off, on = QColor(120, 130, 160, 120), QColor(72, 196, 120)
-    p.setBrush(QColor(*(round(a + (b - a) * at) for a, b in zip(off.getRgb(), on.getRgb()))))
-    p.drawRoundedRect(QRectF(4, mid - 9, 44, 18), 9, 9)
-    lens = QRectF(0, 0, 26 + 12 * moving, 22 + 6 * moving); lens.moveCenter(QPointF(15 + 22 * at, mid))
-    g = QLinearGradient(lens.topLeft(), lens.bottomLeft())
-    for stop, alpha in ((0, 250), (.5, 235 - int(170 * moving)), (1, 245 - int(120 * moving))):
-        g.setColorAt(stop, QColor(255, 255, 255, alpha))
-    p.setBrush(g); p.setPen(QPen(QColor(90, 105, 150, 110), 1)); p.drawRoundedRect(lens, lens.height() / 2, lens.height() / 2)
+    tint = QColor(*(round(a + (b - a) * at) for a, b in zip(off.getRgb(), on.getRgb())))
+    def track(q):
+        q.setPen(QPen(QColor(255, 255, 255, 200), 1)); q.setBrush(tint); q.drawRoundedRect(QRectF(4, mid - 9, 44, 18), 9, 9)
+    track(p)
+    knob = QRectF(0, 0, 28 + 12 * moving, min(c.height(), 22 + 6 * moving)); knob.moveCenter(QPointF(15 + 22 * at, mid))
+    lens(p, c, knob, track)
     p.setPen(c.palette().color(QPalette.ColorRole.WindowText)); p.setFont(c.font())
     p.drawText(QRectF(60, 0, c.width() - 60, c.height()), Qt.AlignmentFlag.AlignVCenter, c.text())
